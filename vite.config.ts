@@ -13,11 +13,12 @@ export default defineConfig({
   build: {
     target: "es2020",
     outDir: "dist",
-    rollupOptions: {
-      external: ["helia", "@orbitdb/core"],
-    },
   },
   server: {
+    host: true,
     port: 3000,
+    proxy: {
+      "/api": "http://localhost:4000",
+    },
   },
 });

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Listing, Sale } from "../types";
+import { addSale as apiAddSale, updateSale as apiUpdateSale } from "../services/api";
 
 interface AppStore {
   listings: Listing[];
@@ -11,6 +12,7 @@ interface AppStore {
   addSale: (sale: Sale) => void;
   updateSale: (id: string, updates: Partial<Sale>) => void;
   loadListings: (listings: Listing[]) => void;
+  loadSales: (sales: Sale[]) => void;
 }
 
 export const useAppStore = create<AppStore>()(
@@ -34,17 +36,22 @@ export const useAppStore = create<AppStore>()(
           ),
         })),
 
-      addSale: (sale) =>
-        set((state) => ({ sales: [sale, ...state.sales] })),
+      addSale: (sale) => {
+        apiAddSale(sale);
+        set((state) => ({ sales: [sale, ...state.sales] }));
+      },
 
-      updateSale: (id, updates) =>
+      updateSale: (id, updates) => {
+        apiUpdateSale(id, updates);
         set((state) => ({
           sales: state.sales.map((s) =>
             s.id === id ? { ...s, ...updates } : s
           ),
-        })),
+        }));
+      },
 
       loadListings: (listings) => set({ listings }),
+      loadSales: (sales) => set({ sales }),
     }),
     {
       name: "mahadex-data",

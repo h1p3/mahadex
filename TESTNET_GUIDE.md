@@ -1,163 +1,190 @@
-# Mahadex — Ergo Testnet Testing Guide
+# Mahadex — Testnet Testing Guide
 
-## Quick Start (5 minutes)
+Гайд по получению тестнетовых средств и тестированию мультичейн оплаты.
 
-### 1. Install Nautilus Wallet (Testnet)
+---
 
-1. Install Chrome extension: https://nautiluswallet.io/
-2. Open Nautilus → Settings → Network → select **Testnet**
-3. Create/import a wallet and save seed phrase
-4. Go to https://testnet.ergoplatform.org/faucet
-5. Request testnet ERG (free, ~10 ERG per request)
+## 1. Ergo Testnet — USE (TUSE)
 
-### 2. Run Mahadex locally
+### ⚠️ Статус: тестнетовая инфраструктура Ergo нестабильна
 
+На момент разработки (июль 2026) Ergo testnet explorer API
+(`api-testnet.ergoplatform.com`) не принимает отправку транзакций (503).
+P2P-пиры тестнета также недоступны.
+
+**Token ID для TUSE (когда будет заминен):**
+`7384d8f08b588a3a37900be46a0a97f517fc103988582559844a64f2cf40f36a`
+
+**Подписанная транзакция минта** сохранена в `tuse_tx.json`.
+Отправить вручную через Nautilus:
+1. Установить Nautilus: https://nautiluswallet.io/
+2. Network → Testnet
+3. Импортировать сид-фразу: `ritual skull clap witness little ceiling pyramid planet soon enemy monitor ketchup pave upon glare`
+4. Send → Advanced → вставить JSON из `tuse_tx.json` → отправить
+
+### Получение тестнет ERG
+- Фаусет: https://testnet.ergoplatform.org/faucet
+- ~10 ERG за запрос (хватит для минта TUSE и комиссий)
+
+---
+
+## 2. BSC Testnet — USDT (BEP-20)
+
+### 2.1 Добавить сеть в Trust Wallet / MetaMask
+
+| Параметр | Значение |
+|----------|----------|
+| Network Name | BSC Testnet |
+| RPC URL | `https://data-seed-prebsc-1-s1.binance.org:8545/` |
+| Chain ID | `97` |
+| Symbol | tBNB |
+| Explorer | `https://testnet.bscscan.com` |
+
+### 2.2 Получить tBNB (для комиссий)
+
+1. Перейти на https://testnet.bnbchain.org/faucet-smart
+2. Ввести адрес кошелька
+3. Запросить tBNB (до 0.5 BNB каждые 24ч для одного адреса)
+4. Дождаться поступления (обычно 1-2 мин)
+
+Альтернативные фаусеты:
+- https://testnet.binance.org/faucet-smart
+- https://faucet.quicknode.com/binance-smart-chain/bsc-testnet
+
+### 2.3 Получить tUSDT (BEP-20)
+
+**Вариант A: Faucet от разработчиков**
+- Перейти на https://testnet.bscscan.com/address/0x... (адрес USDT на тестнете)
+- Вкладка "Contract" → "Write Contract" → `mint`
+- Вызвать `mint` с нужным количеством
+
+**Вариант B: PancakeSwap Testnet**
+- Подключиться к PancakeSwap Testnet: https://pancake.kiemtienonline360.com/
+- Обменять tBNB на tUSDT
+
+**Вариант C: USDT Faucet (если активен)**
+- https://www.livecoinwatch.com/tools/faucet
+
+### 2.4 Контракты USDT на BSC Testnet
+
+```json
+{
+  "USDT": "0x...",  // уточнить актуальный адрес
+  "USDC": "0x..."   // уточнить актуальный адрес
+}
+```
+
+---
+
+## 3. Polygon Amoy Testnet — USDC (PoS)
+
+### 3.1 Добавить сеть
+
+| Параметр | Значение |
+|----------|----------|
+| Network Name | Polygon Amoy |
+| RPC URL | `https://rpc-amoy.polygon.technology/` |
+| Chain ID | `80002` |
+| Symbol | MATIC |
+| Explorer | `https://amoy.polygonscan.com` |
+
+### 3.2 Получить tMATIC (для комиссий)
+
+1. Перейти на https://faucet.polygon.technology/
+2. Выбрать "Amoy" (или "Mumbai" — зависит от доступности)
+3. Ввести адрес кошелька
+4. Запросить tMATIC (до 0.2 MATIC за запрос)
+
+Альтернативные фаусеты:
+- https://www.alchemy.com/faucets/polygon-mumbai (Mumbai)
+- https://faucet.quicknode.com/polygon/amoy-testnet (Amoy)
+- https://mumbaifaucet.com/ (Mumbai)
+
+### 3.3 Получить tUSDC (PoS)
+
+**Вариант A: Faucet**
+- https://faucet.circle.com/ — официальный USDC Faucet от Circle
+- Поддерживает Ethereum Sepolia, Arbitrum Sepolia, и другие
+
+**Вариант B: QuickSwap Testnet**
+- Обменять tMATIC на tUSDC на децентрализованной бирже
+
+**Вариант C: Mint самостоятельно**
+- Найти USDC контракт на Amoy через Polygonscan
+- Вызвать `mint` (если контракт позволяет)
+
+### 3.4 Контракты USDC на Polygon Amoy
+
+```json
+{
+  "USDC": "0x41e94eb019c0762f9bfbff2608f0cfe6381c5e33"  // Circle Testnet USDC
+}
+```
+
+---
+
+## 4. Маппинг сетей и токенов
+
+| Сеть | Chain ID | Токен | Адрес контракта (testnet) | Статус |
+|------|----------|-------|--------------------------|--------|
+| Ergo Testnet | — | TUSE | `7384d8f0...` (Token ID) | ⏳ (эксплорер не работает) |
+| BSC Testnet | 97 | USDT | TBD | 🔜 Phase 2 |
+| Polygon Amoy | 80002 | USDC | TBD | 🔜 Phase 2 |
+
+---
+
+## 5. Проверка баланса через API
+
+### Ergo (testnet)
 ```bash
-cd mahadex
-cp .env .env.local   # copy to .env.local (gitignored)
-npm run dev
+curl https://api-testnet.ergoplatform.com/api/v1/addresses/{address}/balance/confirmed
 ```
 
-Open http://localhost:3000
-
-### 3. Connect Wallet
-
-1. Click **"Connect Wallet"** in the top right
-2. Approve in Nautilus popup
-3. Switch network selector to **Testnet**
-4. You should see your address and balance
-
----
-
-## Testing the Full Flow
-
-### Step 1: Create a Listing
-
-1. Click **"Create Listing"** in the nav
-2. Fill in:
-   - Title: `Test Watch`
-   - Description: `A test vintage watch for testnet`
-   - Price: `1.5` ERG
-   - Asset Class: `Collectibles`
-3. Click **"Create Listing (Free)"**
-4. The listing should appear on the home page
-
-### Step 2: Buy with ERG
-
-1. Open a **second browser profile** (or incognito) with a different Nautilus wallet
-2. Connect the second wallet (must have testnet ERG)
-3. Find the listing on home page
-4. Click **"Buy with ERG"**
-5. Confirm the escrow transaction in Nautilus
-6. You should see "Escrow Created!" confirmation
-
-### Step 3: Confirm Sale (as Seller)
-
-1. Switch back to the **seller's browser profile**
-2. Go to **"Sales"** page
-3. You should see the pending sale with countdown
-4. Click **"Confirm"**
-5. Confirm the release transaction in Nautilus
-6. Sale status changes to **confirmed**
-
-### Step 4: Check on Explorer
-
-Visit https://testnet.ergoplatform.org/ and search for the transaction ID.
-
----
-
-## What Each Transaction Does
-
-### Escrow Creation (Buyer)
-```
-Buyer sends X ERG → Escrow Contract Box
-- Box holds full price
-- Registers: sellerPubKey, platformPubKey, timeLockBlocks
-- Time-lock: 720 blocks (~24 hours)
+### BSC Testnet (USDT)
+```bash
+# Balance of USDT for address
+curl -X POST https://data-seed-prebsc-1-s1.binance.org:8545/ \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"eth_call","params":[{"to":"0x...USDT...","data":"0x70a08231000000000000000000000000{YOUR_ADDRESS}"},"latest"],"id":1}'
 ```
 
-### Sale Confirmation (Seller)
-```
-Escrow Box (X ERG) → 3 outputs:
-  Output 0: Seller receives (X - 3.7%) ERG
-  Output 1: Platform receives (X * 3.7%) ERG
-  Output 2: Miner fee (0.0011 ERG)
-```
-
-### Auto-Refund (if seller doesn't confirm)
-```
-After 720 blocks:
-Escrow Box (X ERG) → Buyer receives (X - 0.0011) ERG
+### Polygon Amoy
+```bash
+curl -X POST https://rpc-amoy.polygon.technology/ \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","method":"eth_getBalance","params":["0x{YOUR_ADDRESS}","latest"],"id":1}'
 ```
 
 ---
 
-## Troubleshooting
-
-### "No UTXOs available"
-Your wallet has no testnet ERG. Use the faucet: https://testnet.ergoplatform.org/faucet
-
-### "Transaction failed"
-- Check Nautilus wallet is on Testnet
-- Ensure you have enough ERG for the price + miner fee
-- Check browser console (F12) for details
-
-### Listing doesn't appear
-- OrbitDB connection is local (no peers yet)
-- Listings persist in localStorage even if OrbitDB is unavailable
-- Refresh the page to load from localStorage
-
-### Seller confirmation doesn't show
-- The delayed signing job is in-memory (module scope)
-- Refresh won't lose it during the same session
-- If page fully closes, the job is lost (demo limitation)
-
----
-
-## Architecture on Testnet
+## 6. Полный тестовый сценарий
 
 ```
-Browser A (Buyer)           Browser B (Seller)
-     │                           │
-     ├─ Connect Nautilus         ├─ Connect Nautilus
-     ├─ Create Listing           │
-     ├─ Click "Buy"              │
-     ├─ Sign escrow TX           │
-     │    │                      │
-     │    └─→ Ergo Testnet ←─────┤
-     │         │                 │
-     │         ├─ Escrow Box     │
-     │         │                 │
-     │         │    ┌────────────┘
-     │         │    │
-     │         │    ├─ Go to /sales
-     │         │    ├─ See pending sale
-     │         │    ├─ Click "Confirm"
-     │         │    └─ Sign release TX
-     │         │
-     │         ├─ Seller gets 96.3%
-     │         ├─ Platform gets 3.7%
-     │         └─ NFT minted to buyer
+1. Установить Nautilus (Ergo Testnet) + Trust Wallet (BSC/Polygon Testnet)
+2. Получить tERG через фаусет Ergo
+3. Получить tBNB через фаусет BSC
+4. Получить tMATIC через фаусет Polygon
+5. Получить tUSDT на BSC (mint/swap)
+6. Получить tUSDC на Polygon (mint/swap)
+7. Создать листинг на Mahadex с ценой $10 USD
+8. Проверить оплату через USE (если TUSE заминен)
+9. Проверить оплату через USDT (BSC Testnet)
+10. Проверить оплату через USDC (Polygon Amoy)
 ```
 
 ---
 
-## Limitations (Demo)
+## 7. Полезные ссылки
 
-1. **Escrow contract address is a placeholder** — real deployment requires compiling the ErgoScript
-2. **Platform wallet is a placeholder** — fees go to the configured testnet address
-3. **NFT minting is simulated** — real token minting requires proper boxId derivation
-4. **Delayed signing jobs are in-memory** — not persisted across page refreshes
-5. **OrbitDB is local-only** — no IPFS peer discovery without a bootstrap node
-6. **Fiat on-ramps are sandbox** — Banxa/Volt testnet keys needed for real integration
-
----
-
-## Next Steps for Production
-
-1. Compile `escrow.es` with Fleet SDK → deploy contract to testnet
-2. Update `config.ts` with real contract address and platform wallet
-3. Set up Pinata pinning for listing images
-4. Add OrbitDB bootstrap peers for cross-browser sync
-5. Implement proper NFT minting with EIP-004 metadata
-6. Add backend proxy for fiat API keys (don't expose in client)
+| Ресурс | URL |
+|--------|-----|
+| Nautilus Wallet | https://nautiluswallet.io/ |
+| Trust Wallet | https://trustwallet.com/ |
+| WalletConnect | https://cloud.walletconnect.com/ |
+| BSC Faucet | https://testnet.bnbchain.org/faucet-smart |
+| Polygon Faucet | https://faucet.polygon.technology/ |
+| Circle USDC Faucet | https://faucet.circle.com/ |
+| BSCScan Testnet | https://testnet.bscscan.com |
+| PolygonScan Amoy | https://amoy.polygonscan.com |
+| Ergo Testnet Faucet | https://testnet.ergoplatform.org/faucet |
+| Ergo Testnet Explorer | https://testnet.ergoplatform.com |

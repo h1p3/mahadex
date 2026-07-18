@@ -2,5 +2,19 @@ node_modules/
 dist/
 .env
 .env.local
+.env.example
 orbitdb-identity/
 *.log
+server/node_modules/
+server/data/
+server/.env
+
+# Environment variables - all keys
+*API_KEY*
+*SECRET*
+*PRIVATE_KEY*
+*MNEMONIC*
+*JWT_SECRET*
+*PASSWORD*
+*CREDENTIAL*
+

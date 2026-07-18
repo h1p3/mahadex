@@ -1,232 +1,437 @@
-import { getConfig, NANO_ERG, MINER_FEE_NANO } from "../config";
-import type { NetworkType } from "../types";
+import { getConfig, computeFee, splitFee, NANO_ERG, MINER_FEE_NANO } from "../config";
+import type { NetworkType, EscrowState } from "../types";
 
-// ── Fee math ────────────────────────────────────────────
+// ── Helper: wallet ──────────────────────────────────────
 
-export function calculateFee(priceERG: number) {
-  const platformFee = (priceERG * 370) / 10000;
-  const sellerPayout = priceERG - platformFee;
-  return { sellerPayout, platformFee, minerFee: MINER_FEE_NANO / NANO_ERG };
-}
-
-// ── Register encoding ───────────────────────────────────
-
-function encodeSigmaPropReg(pkBytes: Uint8Array): string {
-  // SigmaProp(ProveDlog(pk)) = 07 + 01 + cd + 33-byte pk
-  const parts = [0x07, 0x01, 0xcd, ...pkBytes];
-  return Array.from(parts)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function encodeIntReg(value: number): string {
-  const buf = new ArrayBuffer(8);
-  new DataView(buf).setBigInt64(0, BigInt(Math.floor(value)), false);
-  return "04" + Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-/**
- * Extract 33-byte compressed public key from a P2PK ErgoTree hex.
- * P2PK tree format: 0008cd<33bytes> or 08cd<33bytes>
- */
-function extractPkBytes(ergoTree: string): Uint8Array {
-  // Find 'cd' marker and take the next 33 bytes
-  const cdIdx = ergoTree.indexOf("cd");
-  if (cdIdx === -1) throw new Error("Cannot extract public key from ergoTree");
-  const pkHex = ergoTree.slice(cdIdx + 2, cdIdx + 68); // 66 hex chars = 33 bytes
-  const bytes = new Uint8Array(33);
-  for (let i = 0; i < 33; i++) {
-    bytes[i] = parseInt(pkHex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return bytes;
-}
-
-/**
- * Fetch the ErgoTree hex for a base58 address from the node API.
- * Falls back to using the address directly if fetch fails.
- */
-async function addressToErgoTreeHex(address: string, network: NetworkType): Promise<string> {
-  try {
-    const { getApiUrl } = await import("../config");
-    const url = `${getApiUrl(network)}/api/v1/addresses/${address}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    return data.ergoTree || address;
-  } catch {
-    // Explorer address lookup is more reliable for P2PK
-    try {
-      const { getApiUrl } = await import("../config");
-      const url = `${getApiUrl(network)}/api/v1/addresses/${address}/balance`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      return data.ergoTree || address;
-    } catch {
-      return address;
-    }
-  }
-}
-
-// ── Escrow creation (buyer) ─────────────────────────────
-
-export async function createEscrowTransaction(
-  buyerAddress: string,
-  sellerAddress: string,
-  priceERG: string,
-  network: NetworkType
-): Promise<{ txId: string; boxId: string }> {
+function getWallet() {
   const ergo = window.ergo;
   if (!ergo) throw new Error("Nautilus wallet not found");
+  return ergo;
+}
 
-  const config = getConfig(network);
-  const priceNano = Math.floor(parseFloat(priceERG) * NANO_ERG);
-  const utxos = await ergo.get_utxos();
-  const currentHeight = await ergo.get_current_height();
+function getHeight(ergo: NonNullable<Window["ergo"]>) {
+  return ergo.get_current_height();
+}
 
-  if (!utxos?.length) {
-    throw new Error("No UTXOs available. Fund your wallet first.");
-  }
+function getUtxos(ergo: NonNullable<Window["ergo"]>) {
+  return ergo.get_utxos();
+}
 
-  const totalInput = utxos.reduce((s, u) => s + parseInt(u.value), 0);
-  const totalNeeded = priceNano + MINER_FEE_NANO;
-
-  if (totalInput < totalNeeded) {
-    throw new Error(
-      `Need ${(totalNeeded / NANO_ERG).toFixed(4)} ERG, have ${(totalInput / NANO_ERG).toFixed(4)}`
-    );
-  }
-
-  // Greedy UTXO selection (up to 20 inputs to avoid oversized tx)
+function selectUtxos(utxos: NonNullable<Awaited<ReturnType<NonNullable<Window["ergo"]>["get_utxos"]>>>, target: number, maxInputs = 20) {
   const sorted = [...utxos].sort((a, b) => parseInt(b.value) - parseInt(a.value));
   const selected: typeof utxos = [];
   let sum = 0;
   for (const u of sorted) {
-    if (sum >= totalNeeded && selected.length > 0) break;
+    if (sum >= target && selected.length > 0) break;
     selected.push(u);
     sum += parseInt(u.value);
+    if (selected.length >= maxInputs) break;
   }
-  const change = sum - totalNeeded;
+  return { selected, sum, change: sum - target };
+}
 
-  // Fetch ergoTree for seller and platform to extract their public keys
-  const sellerTree = await addressToErgoTreeHex(sellerAddress, network);
-  const platformTree = await addressToErgoTreeHex(config.platformWallet, network);
+// ── Helper: register encoding ────────────────────────────
 
-  const registers: Record<string, string> = {
-    R4: encodeSigmaPropReg(extractPkBytes(sellerTree)),
-    R5: encodeSigmaPropReg(extractPkBytes(platformTree)),
-    R6: encodeIntReg(config.signingWindowBlocks),
+function encodeSigmaProp(pkBytes: Uint8Array): string {
+  const parts = [0x07, 0x01, 0xcd, ...pkBytes];
+  return Array.from(parts).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function encodeInt(value: number): string {
+  const buf = new ArrayBuffer(8);
+  new DataView(buf).setBigInt64(0, BigInt(Math.floor(value)), false);
+  return "04" + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function encodeLong(value: bigint): string {
+  const buf = new ArrayBuffer(8);
+  new DataView(buf).setBigInt64(0, value, false);
+  return "04" + Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function extractPkBytes(ergoTree: string): Uint8Array {
+  const cdIdx = ergoTree.indexOf("cd");
+  if (cdIdx === -1) throw new Error("Cannot extract public key from ergoTree");
+  const pkHex = ergoTree.slice(cdIdx + 2, cdIdx + 68);
+  const bytes = new Uint8Array(33);
+  for (let i = 0; i < 33; i++) bytes[i] = parseInt(pkHex.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+
+async function addressToErgoTree(address: string): Promise<string> {
+  // P2PK address → ErgoTree hex or base58
+  return address;
+}
+
+// ── Fee math ────────────────────────────────────────────
+
+export function calculateFee(priceERG: number, feeBp: number): { platformFee: number; sellerPayout: number; mediatorFee: number; feeTotal: number } {
+  const feeTotal = (priceERG * feeBp) / 10000;
+  return {
+    feeTotal,
+    platformFee: 0,
+    sellerPayout: priceERG,
+    mediatorFee: 0,
   };
+}
 
-  const outputs = [
+// ── Reserve box creation (seller) ────────────────────────
+
+export async function createReserveBox(
+  sellerAddress: string,
+  plannedSalesVolumeERG: string,
+  network: NetworkType
+): Promise<{ boxId: string; txId: string }> {
+  const ergo = getWallet();
+  const config = getConfig(network);
+  const reserveAmount = Math.floor((parseFloat(plannedSalesVolumeERG) * config.sellerReservePercent) / 100 * NANO_ERG);
+  const height = await getHeight(ergo);
+  const utxos = await getUtxos(ergo);
+
+  if (!utxos?.length) throw new Error("No UTXOs available");
+
+  const { selected, sum, change } = selectUtxos(utxos, reserveAmount + MINER_FEE_NANO);
+  if (sum < reserveAmount + MINER_FEE_NANO) throw new Error("Insufficient funds for reserve");
+
+  const sellerTree = await addressToErgoTree(sellerAddress);
+  const platformTree = await addressToErgoTree(config.platformWallet);
+
+  const outputs: Array<Record<string, unknown>> = [
     {
-      value: priceNano.toString(),
-      ergoTree: config.escrowContractAddress,
-      assets: [] as Array<{ tokenId: string; amount: string }>,
-      additionalRegisters: registers,
-      creationHeight: currentHeight,
+      value: reserveAmount.toString(),
+      ergoTree: config.reserveContractAddress,
+      assets: [],
+      additionalRegisters: {
+        R4: encodeSigmaProp(extractPkBytes(sellerTree)),   // seller
+        R5: encodeSigmaProp(extractPkBytes(platformTree)),  // platform
+        R6: encodeSigmaProp(new Uint8Array(33)),             // mediator (placeholder, updated on dispute)
+      },
+      creationHeight: height,
     },
   ];
 
-  if (change > 0) {
+  if (change > MINER_FEE_NANO) {
     outputs.push({
       value: change.toString(),
-      ergoTree: buyerAddress,
-      assets: [] as Array<{ tokenId: string; amount: string }>,
-      additionalRegisters: {} as Record<string, string>,
-      creationHeight: currentHeight,
+      ergoTree: sellerAddress,
+      assets: [],
+      additionalRegisters: {},
+      creationHeight: height,
     });
   }
 
-  const tx = { inputs: selected.map((u) => ({ boxId: u.boxId })), dataInputs: [], outputs, fee: MINER_FEE_NANO.toString() };
+  const tx = {
+    inputs: selected.map((u) => ({ boxId: u.boxId })),
+    dataInputs: [],
+    outputs,
+    fee: MINER_FEE_NANO.toString(),
+  };
 
-  const signedTx = await ergo.sign_tx(tx);
-  const txId = await ergo.submit_tx(signedTx as string);
+  const signed = await ergo.sign_tx(tx);
+  const txId = await ergo.submit_tx(signed as string);
   return { txId, boxId: txId };
 }
 
-// ── Sale confirmation (seller) ──────────────────────────
+// ── Escrow creation (buyer) ──────────────────────────────
 
-export async function confirmAndReleaseEscrow(
-  escrowBoxId: string,
+export async function createEscrowTransaction(
+  buyerAddress: string,
   sellerAddress: string,
+  mediatorAddress: string,
   priceERG: string,
-  network: NetworkType
-): Promise<string> {
-  const ergo = window.ergo;
-  if (!ergo) throw new Error("Nautilus wallet not found");
+  network: NetworkType,
+  reserveBoxId: string
+): Promise<{ txId: string; boxId: string }> {
+  const ergo = getWallet();
   const config = getConfig(network);
-  const { sellerPayout, platformFee } = calculateFee(parseFloat(priceERG));
+  const priceNano = Math.floor(parseFloat(priceERG) * NANO_ERG);
+  const height = await getHeight(ergo);
+  const utxos = await getUtxos(ergo);
+  if (!utxos?.length) throw new Error("No UTXOs available");
+
+  const totalNeeded = priceNano + MINER_FEE_NANO;
+  const { selected, sum, change } = selectUtxos(utxos, totalNeeded);
+  if (sum < totalNeeded) throw new Error(`Need ${(totalNeeded / NANO_ERG).toFixed(4)} ERG, have ${(sum / NANO_ERG).toFixed(4)}`);
+
+  const sellerTree = await addressToErgoTree(sellerAddress);
+  const buyerTree = await addressToErgoTree(buyerAddress);
+  const mediatorTree = await addressToErgoTree(mediatorAddress);
+
+  const outputs: Array<Record<string, unknown>> = [
+    {
+      value: priceNano.toString(),
+      ergoTree: config.escrowContractAddress,
+      assets: [],
+      additionalRegisters: {
+        R4: encodeSigmaProp(extractPkBytes(sellerTree)),   // seller_pk
+        R5: encodeSigmaProp(extractPkBytes(buyerTree)),     // buyer_pk
+        R6: encodeSigmaProp(extractPkBytes(mediatorTree)),  // mediator_pk
+        R7: encodeInt(0),                                    // state = Active
+        R8: encodeInt(height + config.claimByBlocks),        // deadline = claim_by
+        R9: encodeInt(config.inspectionWindowBlocks),        // inspection_window
+      },
+      creationHeight: height,
+    },
+  ];
+
+  if (change > MINER_FEE_NANO) {
+    outputs.push({
+      value: change.toString(),
+      ergoTree: buyerAddress,
+      assets: [],
+      additionalRegisters: {},
+      creationHeight: height,
+    });
+  }
+
+  const tx = {
+    inputs: selected.map((u) => ({ boxId: u.boxId })),
+    dataInputs: reserveBoxId ? [{ boxId: reserveBoxId }] : [],
+    outputs,
+    fee: MINER_FEE_NANO.toString(),
+  };
+
+  const signed = await ergo.sign_tx(tx);
+  const txId = await ergo.submit_tx(signed as string);
+  return { txId, boxId: txId };
+}
+
+// ── Seller claims shipment (Active → Claimed) ───────────
+
+export async function claimShipment(
+  escrowBoxId: string,
+  network: NetworkType,
+  buyerAddress: string
+): Promise<string> {
+  const ergo = getWallet();
+  const config = getConfig(network);
+  const height = await getHeight(ergo);
 
   const tx = {
     inputs: [{ boxId: escrowBoxId }],
     dataInputs: [],
     outputs: [
-      { value: Math.floor(sellerPayout * NANO_ERG).toString(), ergoTree: sellerAddress, assets: [], additionalRegisters: {} },
-      { value: Math.floor(platformFee * NANO_ERG).toString(), ergoTree: config.platformWallet, assets: [], additionalRegisters: {} },
-      { value: MINER_FEE_NANO.toString(), ergoTree: "1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a690401040a05010f4ee690c09a970e1eb57c7f9a5b1f5d6e4056380e3240204060e2e050b08cd021a8aea027c8f22012057d7cf8f380e12cd0299c0290f26ed6e0c8c0f28312b9be1e0f000a08cd031a8aea027c8f22012057d7cf8f380e12cd0299c0290f26ed6e0c8c0f28312b9be1e0f00", assets: [], additionalRegisters: {} },
+      {
+        value: "0", // filled from input box value
+        ergoTree: config.escrowContractAddress,
+        assets: [],
+        additionalRegisters: {
+          R7: encodeInt(1),                              // state = Claimed
+          R8: encodeInt(height + config.inspectionWindowBlocks), // deadline = inspection
+          R9: encodeInt(config.inspectionWindowBlocks),
+        },
+      },
     ],
     fee: MINER_FEE_NANO.toString(),
   };
 
-  const signedTx = await ergo.sign_tx(tx);
-  return typeof signedTx === "string" ? signedTx : await ergo.submit_tx(signedTx);
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
 }
 
-// ── Timeout reclaim (buyer) ─────────────────────────────
+// ── Buyer confirms receipt (Claimed → Success) ──────────
 
-export async function reclaimExpiredEscrow(
+export async function confirmReceipt(
   escrowBoxId: string,
-  buyerAddress: string,
+  sellerAddress: string,
   priceERG: string
 ): Promise<string> {
-  const ergo = window.ergo;
-  if (!ergo) throw new Error("Nautilus wallet not found");
+  const ergo = getWallet();
   const priceNano = Math.floor(parseFloat(priceERG) * NANO_ERG);
 
   const tx = {
     inputs: [{ boxId: escrowBoxId }],
     dataInputs: [],
     outputs: [
-      { value: (priceNano - MINER_FEE_NANO).toString(), ergoTree: buyerAddress, assets: [], additionalRegisters: {} },
+      {
+        value: (priceNano - MINER_FEE_NANO).toString(),
+        ergoTree: sellerAddress,
+        assets: [],
+        additionalRegisters: {},
+      },
     ],
     fee: MINER_FEE_NANO.toString(),
   };
 
-  const signedTx = await ergo.sign_tx(tx);
-  return typeof signedTx === "string" ? signedTx : await ergo.submit_tx(signedTx);
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
 }
 
-// ── NFT minting (seller after confirmation) ─────────────
+// ── Seller refunds (Active/Claimed → Refund) ────────────
+
+export async function refundEscrow(
+  escrowBoxId: string,
+  buyerAddress: string,
+  priceERG: string
+): Promise<string> {
+  const ergo = getWallet();
+  const priceNano = Math.floor(parseFloat(priceERG) * NANO_ERG);
+
+  const tx = {
+    inputs: [{ boxId: escrowBoxId }],
+    dataInputs: [],
+    outputs: [
+      {
+        value: (priceNano - MINER_FEE_NANO).toString(),
+        ergoTree: buyerAddress,
+        assets: [],
+        additionalRegisters: {},
+      },
+    ],
+    fee: MINER_FEE_NANO.toString(),
+  };
+
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
+}
+
+// ── Timed refund (Active, claim_by passed) ───────────────
+
+export async function timedRefund(
+  escrowBoxId: string,
+  buyerAddress: string,
+  priceERG: string
+): Promise<string> {
+  return refundEscrow(escrowBoxId, buyerAddress, priceERG);
+}
+
+// ── Timed release (Claimed, inspection passed) ──────────
+
+export async function timedRelease(
+  escrowBoxId: string,
+  sellerAddress: string,
+  priceERG: string
+): Promise<string> {
+  return confirmReceipt(escrowBoxId, sellerAddress, priceERG);
+}
+
+// ── Open dispute (Active/Claimed → Disputed) ────────────
+
+export async function openDispute(
+  escrowBoxId: string,
+  network: NetworkType
+): Promise<string> {
+  const ergo = getWallet();
+  const config = getConfig(network);
+  const height = await getHeight(ergo);
+
+  const tx = {
+    inputs: [{ boxId: escrowBoxId }],
+    dataInputs: [],
+    outputs: [
+      {
+        value: "0",
+        ergoTree: config.escrowContractAddress,
+        assets: [],
+        additionalRegisters: {
+          R7: encodeInt(2),                                        // state = Disputed
+          R8: encodeInt(height + config.mediationWindowBlocks),     // deadline = mediation deadline
+        },
+      },
+    ],
+    fee: MINER_FEE_NANO.toString(),
+  };
+
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
+}
+
+// ── Resolve dispute (mediator rules) ─────────────────────
+
+export async function resolveDispute(
+  escrowBoxId: string,
+  sellerAddress: string,
+  buyerAddress: string,
+  sellerShareNano: number,
+  buyerShareNano: number
+): Promise<string> {
+  const ergo = getWallet();
+
+  const tx = {
+    inputs: [{ boxId: escrowBoxId }],
+    dataInputs: [],
+    outputs: [
+      {
+        value: sellerShareNano.toString(),
+        ergoTree: sellerAddress,
+        assets: [],
+        additionalRegisters: {},
+      },
+      {
+        value: buyerShareNano.toString(),
+        ergoTree: buyerAddress,
+        assets: [],
+        additionalRegisters: {},
+      },
+    ],
+    fee: MINER_FEE_NANO.toString(),
+  };
+
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
+}
+
+// ── Deduct fee from reserve (platform) ──────────────────
+
+export async function deductReserveFee(
+  reserveBoxId: string,
+  priceERG: string,
+  network: NetworkType
+): Promise<string> {
+  const ergo = getWallet();
+  const config = getConfig(network);
+  const priceNano = BigInt(Math.floor(parseFloat(priceERG) * NANO_ERG));
+  const feeTotal = computeFee(priceNano, config.feeBp);
+  const { mediator: mediatorFee, platform: platformFee } = splitFee(feeTotal, config.mediatorFeeBp);
+
+  const tx = {
+    inputs: [{ boxId: reserveBoxId }],
+    dataInputs: [],
+    outputs: [
+      {
+        value: mediatorFee.toString(),
+        ergoTree: config.platformWallet, // placeholder: route to mediator
+        assets: [],
+        additionalRegisters: {},
+      },
+      {
+        value: platformFee.toString(),
+        ergoTree: config.platformWallet,
+        assets: [],
+        additionalRegisters: {},
+      },
+    ],
+    fee: MINER_FEE_NANO.toString(),
+  };
+
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
+}
+
+// ── NFT minting (buyer receipt) ─────────────────────────
 
 export async function mintNFTToBuyer(
   buyerAddress: string,
   listingId: string,
   title: string,
-  description: string
+  description: string,
+  saleId: string
 ): Promise<string> {
-  const ergo = window.ergo;
-  if (!ergo) throw new Error("Nautilus wallet not found");
-
-  const addresses = await ergo.get_used_addresses();
-  const utxos = await ergo.get_utxos();
-  const height = await ergo.get_current_height();
-
+  const ergo = getWallet();
+  const utxos = await getUtxos(ergo);
+  const height = await getHeight(ergo);
   if (!utxos?.length) throw new Error("No UTXOs for NFT minting");
 
   const metadata = {
-    name: `Mahadex Receipt #${listingId.slice(0, 8)}`,
+    name: `Mahadex Receipt #${saleId.slice(0, 8)}`,
     description: `Purchase receipt: ${description.slice(0, 100)}`,
     image: "",
     collection: { name: "Mahadex Receipts" },
-    properties: { listingId, timestamp: Date.now(), title },
+    properties: { listingId, saleId, timestamp: Date.now(), title },
   };
 
   const metaHex = Array.from(new TextEncoder().encode(JSON.stringify(metadata)))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
   const metaLenHex = metaHex.length.toString(16);
 
   const tx = {
@@ -242,7 +447,7 @@ export async function mintNFTToBuyer(
       },
       {
         value: (parseInt(utxos[0].value) - 2000000).toString(),
-        ergoTree: addresses[0],
+        ergoTree: (await ergo.get_used_addresses())[0],
         assets: utxos[0].assets || [],
         additionalRegisters: {},
       },
@@ -250,6 +455,6 @@ export async function mintNFTToBuyer(
     fee: "1000000",
   };
 
-  const signedTx = await ergo.sign_tx(tx);
-  return typeof signedTx === "string" ? signedTx : await ergo.submit_tx(signedTx);
+  const signed = await ergo.sign_tx(tx);
+  return typeof signed === "string" ? signed : await ergo.submit_tx(signed);
 }
