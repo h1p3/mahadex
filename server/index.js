@@ -168,6 +168,150 @@ async function migrate() {
   `);
   await pool.query("CREATE INDEX IF NOT EXISTS idx_payments_sale ON payments(sale_id)");
   await pool.query("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)");
+
+  // Voting module
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS votes (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      purpose TEXT NOT NULL,
+      mode TEXT NOT NULL CHECK (mode IN ('peer_review','deal_weighted','hybrid')),
+      creator_address TEXT NOT NULL,
+      start_at BIGINT NOT NULL,
+      end_at BIGINT NOT NULL,
+      status TEXT DEFAULT 'active' CHECK (status IN ('active','closed','cancelled')),
+      metadata JSONB DEFAULT '{}'::jsonb,
+      result JSONB,
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS vote_options (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      vote_id UUID NOT NULL REFERENCES votes(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      target_address TEXT
+    );
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS votes_cast (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      vote_id UUID NOT NULL REFERENCES votes(id) ON DELETE CASCADE,
+      option_id UUID NOT NULL REFERENCES vote_options(id) ON DELETE CASCADE,
+      voter_address TEXT NOT NULL,
+      weight NUMERIC(20,6) NOT NULL DEFAULT 1,
+      signature TEXT,
+      created_at BIGINT NOT NULL,
+      UNIQUE(vote_id, voter_address)
+    );
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS mediator_applications (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      applicant_address TEXT NOT NULL,
+      name TEXT NOT NULL,
+      bio TEXT DEFAULT '',
+      description TEXT NOT NULL,
+      passport_images JSONB DEFAULT '[]'::jsonb,
+      bond_tx_id TEXT,
+      bond_amount TEXT,
+      status TEXT DEFAULT 'pending' CHECK (status IN ('pending','voting','approved','rejected')),
+      vote_id UUID REFERENCES votes(id),
+      created_at BIGINT NOT NULL,
+      resolved_at BIGINT
+    );
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_vote_options_vote ON vote_options(vote_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_votes_cast_vote ON votes_cast(vote_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_votes_cast_voter ON votes_cast(voter_address)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_mediator_applications_status ON mediator_applications(status)");
+
+  // Roles: admins (admin = mediator + moderation powers). Populated manually via SQL.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS admins (
+      address TEXT PRIMARY KEY,
+      created_at BIGINT NOT NULL
+    );
+  `);
+
+  // ── Ad / Promoted listings ──────────────────────────────────────
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS promoted_listings (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+      seller_address TEXT NOT NULL,
+      budget NUMERIC(20, 6) NOT NULL DEFAULT 0,
+      cost_per_view NUMERIC(20, 6) NOT NULL DEFAULT 0.01,
+      total_views INTEGER NOT NULL DEFAULT 0,
+      total_spent NUMERIC(20, 6) NOT NULL DEFAULT 0,
+      status TEXT DEFAULT 'active' CHECK (status IN ('active','paused','completed','cancelled')),
+      promoted_at BIGINT NOT NULL,
+      expires_at BIGINT,
+      created_at BIGINT NOT NULL
+    );
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_promoted_listings_seller ON promoted_listings(seller_address)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_promoted_listings_status ON promoted_listings(status)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_promoted_listings_listing ON promoted_listings(listing_id)");
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS listing_views (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+      viewer_fingerprint TEXT NOT NULL,
+      viewer_address TEXT,
+      category TEXT,
+      viewed_at BIGINT NOT NULL,
+      UNIQUE(listing_id, viewer_fingerprint)
+    );
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_listing_views_listing ON listing_views(listing_id)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_listing_views_fingerprint ON listing_views(viewer_fingerprint)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_listing_views_category ON listing_views(category)");
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_interests (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      viewer_fingerprint TEXT NOT NULL,
+      viewer_address TEXT,
+      category TEXT NOT NULL,
+      view_count INTEGER NOT NULL DEFAULT 1,
+      click_count INTEGER NOT NULL DEFAULT 0,
+      last_viewed_at BIGINT NOT NULL,
+      UNIQUE(viewer_fingerprint, category)
+    );
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_user_interests_fingerprint ON user_interests(viewer_fingerprint)");
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_user_interests_category ON user_interests(category)");
+
+  // Ad credits wallet — test credits for sellers
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ad_wallets (
+      address TEXT PRIMARY KEY NOT NULL,
+      balance NUMERIC(20, 6) NOT NULL DEFAULT 0,
+      total_earned NUMERIC(20, 6) NOT NULL DEFAULT 0,
+      total_spent NUMERIC(20, 6) NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+  `);
+
+  // Mock views for testing (admin)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS mock_view_jobs (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      listing_id TEXT NOT NULL REFERENCES listings(id) ON DELETE CASCADE,
+      target_views INTEGER NOT NULL,
+      views_created INTEGER NOT NULL DEFAULT 0,
+      status TEXT DEFAULT 'running' CHECK (status IN ('running','done','cancelled')),
+      created_by TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      finished_at BIGINT
+    );
+  `);
+  await pool.query("CREATE INDEX IF NOT EXISTS idx_mock_view_jobs_listing ON mock_view_jobs(listing_id)");
 }
 
 // ── Query helpers ───────────────────────────────────────────────────
@@ -199,6 +343,7 @@ function listingFromRow(row) {
     assetClass: row.asset_class || undefined, jurisdiction: row.jurisdiction || undefined,
     plannedSalesVolume: row.planned_sales_volume || undefined,
     acceptedMediators: row.accepted_mediators || [],
+    isPromoted: row.is_promoted === 1 || row.is_promoted === true,
   };
 }
 
@@ -249,6 +394,29 @@ function requireOwnership(addressField) {
     }
     next();
   };
+}
+
+// ── Roles ────────────────────────────────────────────────────────────
+// Admin role = mediator privileges + moderation powers. Admin address
+// must be added manually to the `admins` table via SQL.
+async function getRoles(address) {
+  const { rows: adminRows } = await pool.query(
+    "SELECT 1 FROM admins WHERE address = $1 LIMIT 1", [address]
+  );
+  const isAdmin = adminRows.length > 0;
+  const { rows: mediatorRows } = await pool.query(
+    "SELECT 1 FROM mediator_applications WHERE applicant_address = $1 AND status = 'approved' LIMIT 1", [address]
+  );
+  return { isMediator: mediatorRows.length > 0 || isAdmin, isAdmin };
+}
+
+// Require the authenticated user to be an admin
+async function requireAdmin(req, res, next) {
+  const { rows } = await pool.query(
+    "SELECT 1 FROM admins WHERE address = $1 LIMIT 1", [req.auth.address]
+  );
+  if (rows.length === 0) return res.status(403).json({ error: "Admin access required" });
+  next();
 }
 
 // Clean up expired challenges and sessions every 10 min
@@ -342,6 +510,16 @@ app.post("/api/auth/logout", authenticate, async (req, res) => {
   try {
     await pool.query("DELETE FROM active_sessions WHERE jti = $1", [req.auth.jti]);
     res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Current authenticated user + roles
+app.get("/api/auth/me", authenticate, async (req, res) => {
+  try {
+    const roles = await getRoles(req.auth.address);
+    res.json({ address: req.auth.address, ...roles });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
   }
@@ -474,7 +652,14 @@ app.get("/api/ergo/balance/:address", async (req, res) => {
 
 // ── Listings ────────────────────────────────────────────────────────
 app.get("/api/listings", async (_req, res) => {
-  const rows = await all("listings");
+  const { rows } = await pool.query(`
+    SELECT l.*,
+      CASE WHEN p.id IS NOT NULL THEN 1 ELSE 0 END as is_promoted
+    FROM listings l
+    LEFT JOIN promoted_listings p ON p.listing_id = l.id AND p.status = 'active'
+      AND (p.expires_at IS NULL OR p.expires_at > $1)
+    ORDER BY is_promoted DESC, l.created_at DESC
+  `, [Date.now()]);
   res.json(rows.map(TABLE.listings.out));
 });
 
@@ -660,9 +845,837 @@ import("./services/payment-watcher.js").then(({ startPaymentWatcher }) => {
   console.error("Failed to start payment watcher:", err.message);
 });
 
+// ── Vote Eligibility Helper ──────────────────────────────────────────
+function computeWeight(voterAddress, mode) {
+  return pool.query(`
+    SELECT
+      COUNT(*) FILTER (WHERE status = 'confirmed') AS deals,
+      COALESCE(AVG(r.rating) FILTER (WHERE status = 'confirmed'), 5.0) AS avg_rating
+    FROM sales s
+    LEFT JOIN reviews r ON r.seller_address = s.seller_address
+    WHERE (s.buyer_address = $1 OR s.seller_address = $1)
+  `, [voterAddress]).then(({ rows }) => {
+    const { deals, avg_rating } = rows[0];
+    if (mode === 'deal_weighted') return { eligible: parseInt(deals) >= 1, weight: parseFloat(deals) };
+    if (mode === 'hybrid') return { eligible: parseInt(deals) >= 1, weight: parseFloat(deals) * parseFloat(avg_rating) };
+    // peer_review — checked separately via mediator_applications
+    return { eligible: false, weight: 0 };
+  });
+}
+
+// ── Vote Routes ──────────────────────────────────────────────────────
+app.post("/api/votes", authenticate, async (req, res) => {
+  try {
+    const { title, description, purpose, mode, options, startAt, endAt, metadata } = req.body;
+    if (!title || !purpose || !mode || !options || !options.length || !endAt) {
+      return res.status(400).json({ error: "Missing required fields: title, purpose, mode, options, endAt" });
+    }
+    const now = Date.now();
+    const { rows } = await pool.query(
+      `INSERT INTO votes (title, description, purpose, mode, creator_address, start_at, end_at, metadata, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [title, description || "", purpose, mode, req.auth.address, startAt || now, endAt, JSON.stringify(metadata || {}), now]
+    );
+    const voteId = rows[0].id;
+    for (const opt of options) {
+      await pool.query(
+        "INSERT INTO vote_options (vote_id, label, description, target_address) VALUES ($1,$2,$3,$4)",
+        [voteId, opt.label, opt.description || "", opt.targetAddress || null]
+      );
+    }
+    res.json({ id: voteId });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/votes", async (req, res) => {
+  try {
+    const { purpose, mode, status } = req.query;
+    let sql = "SELECT * FROM votes WHERE 1=1";
+    const params = [];
+    if (purpose) { params.push(purpose); sql += ` AND purpose = $${params.length}`; }
+    if (mode) { params.push(mode); sql += ` AND mode = $${params.length}`; }
+    if (status) { params.push(status); sql += ` AND status = $${params.length}`; }
+    sql += " ORDER BY created_at DESC";
+    const { rows: votes } = await pool.query(sql, params);
+    // Attach options to each vote
+    for (const v of votes) {
+      const { rows: opts } = await pool.query("SELECT * FROM vote_options WHERE vote_id = $1", [v.id]);
+      v.options = opts;
+      if (v.status === 'active') {
+        const { rows: tally } = await pool.query(
+          "SELECT option_id, COUNT(*) as vote_count, SUM(weight) as total_weight FROM votes_cast WHERE vote_id = $1 GROUP BY option_id",
+          [v.id]
+        );
+        v.tally = tally;
+        const { rows: count } = await pool.query("SELECT COUNT(*) as total FROM votes_cast WHERE vote_id = $1", [v.id]);
+        v.turnout = parseInt(count[0].total);
+      }
+    }
+    res.json(votes);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/votes/:id", async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT * FROM votes WHERE id = $1", [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: "Vote not found" });
+    const v = rows[0];
+    const { rows: opts } = await pool.query("SELECT * FROM vote_options WHERE vote_id = $1", [v.id]);
+    v.options = opts;
+    const { rows: tally } = await pool.query(
+      "SELECT option_id, COUNT(*) as vote_count, SUM(weight) as total_weight FROM votes_cast WHERE vote_id = $1 GROUP BY option_id",
+      [v.id]
+    );
+    v.tally = tally;
+    const { rows: count } = await pool.query("SELECT COUNT(*) as total FROM votes_cast WHERE vote_id = $1", [v.id]);
+    v.turnout = parseInt(count[0].total);
+    res.json(v);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post("/api/votes/:id/cast", authenticate, async (req, res) => {
+  try {
+    const { optionId, signature } = req.body;
+    if (!optionId) return res.status(400).json({ error: "Missing optionId" });
+    const voteId = req.params.id;
+
+    const { rows: votes } = await pool.query("SELECT * FROM votes WHERE id = $1 AND status = 'active' AND end_at > $2", [voteId, Date.now()]);
+    if (!votes.length) return res.status(400).json({ error: "Vote not found, not active, or ended" });
+
+    const vote = votes[0];
+
+    // Check eligibility & compute weight
+    let eligible = false;
+    let weight = 0;
+
+    if (vote.mode === 'peer_review') {
+      const roles = await getRoles(req.auth.address);
+      eligible = roles.isMediator;
+      weight = 1;
+    } else {
+      const result = await computeWeight(req.auth.address, vote.mode);
+      eligible = result.eligible;
+      weight = result.weight;
+    }
+
+    if (!eligible) return res.status(403).json({ error: "Not eligible to vote in this poll" });
+    if (weight <= 0) return res.status(403).json({ error: "Zero weight — cannot vote" });
+
+    // Verify option belongs to this vote
+    const { rows: opts } = await pool.query("SELECT 1 FROM vote_options WHERE id = $1 AND vote_id = $2", [optionId, voteId]);
+    if (!opts.length) return res.status(400).json({ error: "Option does not belong to this vote" });
+
+    // Upsert vote (UNIQUE on vote_id + voter_address)
+    await pool.query(
+      `INSERT INTO votes_cast (vote_id, option_id, voter_address, weight, signature, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (vote_id, voter_address)
+       DO UPDATE SET option_id = $2, weight = $4, signature = $5, created_at = $6`,
+      [voteId, optionId, req.auth.address, weight, signature || null, Date.now()]
+    );
+
+    res.json({ ok: true, weight });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.post("/api/votes/:id/close", authenticate, async (req, res) => {
+  try {
+    const voteId = req.params.id;
+    const { rows } = await pool.query("SELECT * FROM votes WHERE id = $1", [voteId]);
+    if (!rows.length) return res.status(404).json({ error: "Vote not found" });
+    const vote = rows[0];
+
+    // Only creator or admin can close
+    if (vote.creator_address !== req.auth.address) {
+      return res.status(403).json({ error: "Only the vote creator can close it" });
+    }
+
+    // Calculate final tally
+    const { rows: tally } = await pool.query(
+      "SELECT option_id, COUNT(*) as vote_count, SUM(weight) as total_weight FROM votes_cast WHERE vote_id = $1 GROUP BY option_id ORDER BY total_weight DESC",
+      [voteId]
+    );
+    const { rows: count } = await pool.query("SELECT COUNT(*) as total FROM votes_cast WHERE vote_id = $1", [voteId]);
+    const totalWeight = tally.reduce((s, r) => s + parseFloat(r.total_weight || "0"), 0);
+
+    const result = { tally, turnout: parseInt(count[0].total), totalWeight };
+
+    await pool.query(
+      "UPDATE votes SET status = 'closed', result = $2 WHERE id = $1",
+      [voteId, JSON.stringify(result)]
+    );
+
+    // If this was a mediator approval vote and approved, update the application
+    if (vote.purpose === 'mediator_approval' && tally.length > 0 && parseFloat(tally[0].total_weight) > 0) {
+      const winnerOpt = tally[0];
+      const { rows: winLabel } = await pool.query("SELECT label, target_address FROM vote_options WHERE id = $1", [winnerOpt.option_id]);
+      if (winLabel.length && winLabel[0].label === 'Approve') {
+        // Find and update the mediator application linked to this vote
+        await pool.query(
+          "UPDATE mediator_applications SET status = 'approved', resolved_at = $2 WHERE vote_id = $1",
+          [voteId, Date.now()]
+        );
+      } else {
+        await pool.query(
+          "UPDATE mediator_applications SET status = 'rejected', resolved_at = $2 WHERE vote_id = $1",
+          [voteId, Date.now()]
+        );
+      }
+    }
+
+    res.json({ ok: true, result });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── Mediator Application Routes ──────────────────────────────────────
+app.post("/api/mediators/apply", authenticate, async (req, res) => {
+  try {
+    const { name, bio, description, passportImages, bondTxId, bondAmount } = req.body;
+    if (!name || !description) {
+      return res.status(400).json({ error: "Missing required fields: name, description" });
+    }
+    // Check if user already has a pending application
+    const { rows: existing } = await pool.query(
+      "SELECT 1 FROM mediator_applications WHERE applicant_address = $1 AND status IN ('pending','voting') LIMIT 1",
+      [req.auth.address]
+    );
+    if (existing.length) return res.status(400).json({ error: "You already have a pending application" });
+
+    const now = Date.now();
+    const { rows } = await pool.query(
+      `INSERT INTO mediator_applications (applicant_address, name, bio, description, passport_images, bond_tx_id, bond_amount, status, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8) RETURNING id`,
+      [req.auth.address, name, bio || "", description, JSON.stringify(passportImages || []), bondTxId || null, bondAmount || null, now]
+    );
+    res.json({ id: rows[0].id });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/mediators/applications", async (req, res) => {
+  try {
+    const { status } = req.query;
+    let sql = "SELECT * FROM mediator_applications";
+    const params = [];
+    if (status) { params.push(status); sql += ` WHERE status = $1`; }
+    sql += " ORDER BY created_at DESC";
+    const { rows } = await pool.query(sql, params);
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/mediators/applications/:id", async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT * FROM mediator_applications WHERE id = $1", [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: "Application not found" });
+    res.json(rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/mediators/approved", async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT id, applicant_address, name, bio, created_at FROM mediator_applications WHERE status = 'approved' ORDER BY resolved_at DESC"
+    );
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get("/api/mediators/check-eligibility", authenticate, async (req, res) => {
+  try {
+    const { mode } = req.query;
+    if (!mode) return res.status(400).json({ error: "Missing mode query param" });
+
+    if (mode === 'peer_review') {
+      const roles = await getRoles(req.auth.address);
+      return res.json({ eligible: roles.isMediator, weight: roles.isMediator ? 1 : 0, mode });
+    }
+
+    const result = await computeWeight(req.auth.address, mode);
+    return res.json({ ...result, mode });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Approve application & start vote (admin / authorized)
+app.post("/api/mediators/:id/start-vote", authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT * FROM mediator_applications WHERE id = $1 AND status = 'pending'",
+      [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Pending application not found" });
+    const app = rows[0];
+
+    const now = Date.now();
+    const voteEnd = now + 7 * 24 * 3600000; // 7 days
+
+    // Create a vote
+    const { rows: voteRows } = await pool.query(
+      `INSERT INTO votes (title, description, purpose, mode, creator_address, start_at, end_at, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [`Mediator Approval: ${app.name}`, app.description, 'mediator_approval', req.body.mode || 'peer_review', req.auth.address, now, voteEnd, now]
+    );
+    const voteId = voteRows[0].id;
+
+    // Add approve/reject options
+    await pool.query("INSERT INTO vote_options (vote_id, label, description, target_address) VALUES ($1,'Approve','Approve this mediator', $2), ($1,'Reject','Reject this mediator', NULL)",
+      [voteId, app.applicant_address]);
+
+    // Link vote to application
+    await pool.query("UPDATE mediator_applications SET status = 'voting', vote_id = $2 WHERE id = $1",
+      [app.id, voteId]);
+
+    res.json({ id: app.id, voteId });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Admin approves a mediator directly, bypassing voting
+app.post("/api/mediators/:id/approve", authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT * FROM mediator_applications WHERE id = $1", [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Application not found" });
+    const app = rows[0];
+    if (app.status === 'approved') return res.status(400).json({ error: "Already approved" });
+
+    // Cancel any linked vote (if one was started)
+    if (app.vote_id) {
+      await pool.query("UPDATE votes SET status = 'cancelled' WHERE id = $1", [app.vote_id]);
+    }
+
+    await pool.query(
+      "UPDATE mediator_applications SET status = 'approved', vote_id = NULL, resolved_at = $2 WHERE id = $1",
+      [app.id, Date.now()]
+    );
+    res.json({ ok: true, id: app.id });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Admin rejects a mediator application directly
+app.post("/api/mediators/:id/reject", authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT * FROM mediator_applications WHERE id = $1", [req.params.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: "Application not found" });
+    const app = rows[0];
+    if (app.status === 'rejected') return res.status(400).json({ error: "Already rejected" });
+
+    if (app.vote_id) {
+      await pool.query("UPDATE votes SET status = 'cancelled' WHERE id = $1", [app.vote_id]);
+    }
+
+    await pool.query(
+      "UPDATE mediator_applications SET status = 'rejected', vote_id = NULL, resolved_at = $2 WHERE id = $1",
+      [app.id, Date.now()]
+    );
+    res.json({ ok: true, id: app.id });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── Ad System — Promoted Listings ───────────────────────────────────
+
+// Get all active promoted listings
+app.get("/api/ads/promoted", async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT p.*, l.title, l.description, l.price, l.price_usd, l.seller_address, l.image_url, l.image_cid, l.asset_class, l.jurisdiction, l.accepted_mediators, l.created_at as listing_created_at
+       FROM promoted_listings p
+       JOIN listings l ON l.id = p.listing_id
+       WHERE p.status = 'active' AND (p.expires_at IS NULL OR p.expires_at > $1)
+       ORDER BY p.total_spent DESC, p.promoted_at DESC`,
+      [Date.now()]
+    );
+    res.json(rows.map(r => ({
+      id: r.id,
+      listingId: r.listing_id,
+      sellerAddress: r.seller_address,
+      budget: parseFloat(r.budget),
+      costPerView: parseFloat(r.cost_per_view),
+      totalViews: parseInt(r.total_views),
+      totalSpent: parseFloat(r.total_spent),
+      status: r.status,
+      promotedAt: r.promoted_at,
+      expiresAt: r.expires_at || undefined,
+      listing: {
+        id: r.listing_id, title: r.title, description: r.description,
+        price: r.price, priceUsd: r.price_usd || undefined,
+        sellerAddress: r.seller_address,
+        imageUrl: r.image_url || undefined, imageCid: r.image_cid || undefined,
+        createdAt: r.listing_created_at, cid: undefined,
+        assetClass: r.asset_class || undefined, jurisdiction: r.jurisdiction || undefined,
+        plannedSalesVolume: undefined,
+        acceptedMediators: r.accepted_mediators || [],
+      }
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Promote a listing
+app.post("/api/ads/promote", authenticate, async (req, res) => {
+  try {
+    const { listingId, budget, costPerView, expiresInDays } = req.body;
+    if (!listingId) return res.status(400).json({ error: "Missing listingId" });
+
+    // Verify listing exists and belongs to user
+    const { rows: listingRows } = await pool.query(
+      "SELECT seller_address FROM listings WHERE id = $1", [listingId]
+    );
+    if (listingRows.length === 0) return res.status(404).json({ error: "Listing not found" });
+    if (listingRows[0].seller_address !== req.auth.address) {
+      return res.status(403).json({ error: "Only the listing owner can promote it" });
+    }
+
+    // Check if already promoted
+    const { rows: existing } = await pool.query(
+      "SELECT id FROM promoted_listings WHERE listing_id = $1 AND status = 'active'", [listingId]
+    );
+    if (existing.length > 0) {
+      return res.status(409).json({ error: "Listing is already promoted" });
+    }
+
+    // Check ad wallet balance
+    const budgetNum = parseFloat(budget || 100);
+    const { rows: wallet } = await pool.query(
+      "SELECT balance FROM ad_wallets WHERE address = $1", [req.auth.address]
+    );
+    const walletBalance = wallet.length > 0 ? parseFloat(wallet[0].balance) : 0;
+
+    if (walletBalance < budgetNum) {
+      return res.status(402).json({
+        error: "insufficient_credits",
+        message: `Not enough ad credits. You have ${walletBalance} USE credits, need ${budgetNum}. Get free test credits at /ads.`,
+        balance: walletBalance,
+        required: budgetNum,
+      });
+    }
+
+    // Deduct from wallet
+    await pool.query(
+      "UPDATE ad_wallets SET balance = balance - $2, total_spent = total_spent + $2, updated_at = $3 WHERE address = $1",
+      [req.auth.address, budgetNum, Date.now()]
+    );
+
+    const now = Date.now();
+    const expiresAt = expiresInDays ? now + expiresInDays * 86400000 : null;
+
+    const { rows } = await pool.query(
+      `INSERT INTO promoted_listings (listing_id, seller_address, budget, cost_per_view, promoted_at, expires_at, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [listingId, req.auth.address, budgetNum, costPerView || 0.01, now, expiresAt, now]
+    );
+
+    res.json({ id: rows[0].id, expiresAt, balance: walletBalance - budgetNum });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Update a promotion (pause/resume, adjust budget)
+app.put("/api/ads/promote/:id", authenticate, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, budget, costPerView } = req.body;
+
+    const { rows: existing } = await pool.query(
+      "SELECT seller_address FROM promoted_listings WHERE id = $1", [id]
+    );
+    if (existing.length === 0) return res.status(404).json({ error: "Promotion not found" });
+    if (existing[0].seller_address !== req.auth.address) {
+      return res.status(403).json({ error: "Not your promotion" });
+    }
+
+    const updates = [];
+    const values = [];
+    let idx = 1;
+    if (status) { updates.push(`status = $${idx++}`); values.push(status); }
+    if (budget !== undefined) { updates.push(`budget = $${idx++}`); values.push(budget); }
+    if (costPerView !== undefined) { updates.push(`cost_per_view = $${idx++}`); values.push(costPerView); }
+    if (updates.length === 0) return res.status(400).json({ error: "No updates provided" });
+
+    values.push(id);
+    await pool.query(`UPDATE promoted_listings SET ${updates.join(", ")} WHERE id = $${idx}`, values);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Cancel a promotion
+app.delete("/api/ads/promote/:id", authenticate, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { rows: existing } = await pool.query(
+      "SELECT seller_address FROM promoted_listings WHERE id = $1", [id]
+    );
+    if (existing.length === 0) return res.status(404).json({ error: "Promotion not found" });
+    if (existing[0].seller_address !== req.auth.address) {
+      return res.status(403).json({ error: "Not your promotion" });
+    }
+    await pool.query("UPDATE promoted_listings SET status = 'cancelled' WHERE id = $1", [id]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Seller's ad dashboard — all their promotions + stats
+app.get("/api/ads/dashboard", authenticate, async (req, res) => {
+  try {
+    const { rows: promotions } = await pool.query(
+      `SELECT p.*, l.title, l.image_url, l.price, l.asset_class
+       FROM promoted_listings p
+       JOIN listings l ON l.id = p.listing_id
+       WHERE p.seller_address = $1
+       ORDER BY p.created_at DESC`,
+      [req.auth.address]
+    );
+
+    // Get per-promotion view stats
+    const dashboard = await Promise.all(promotions.map(async (p) => {
+      const { rows: viewStats } = await pool.query(
+        `SELECT COUNT(*) as unique_views,
+                COUNT(CASE WHEN viewed_at > $1 THEN 1 END) as recent_views
+         FROM listing_views WHERE listing_id = $2`,
+        [Date.now() - 7 * 86400000, p.listing_id]
+      );
+      return {
+        id: p.id,
+        listingId: p.listing_id,
+        title: p.title,
+        imageUrl: p.image_url,
+        price: p.price,
+        assetClass: p.asset_class,
+        budget: parseFloat(p.budget),
+        costPerView: parseFloat(p.cost_per_view),
+        totalViews: parseInt(p.total_views),
+        totalSpent: parseFloat(p.total_spent),
+        status: p.status,
+        promotedAt: p.promoted_at,
+        expiresAt: p.expires_at || undefined,
+        uniqueViews: parseInt(viewStats[0].unique_views),
+        recentViews: parseInt(viewStats[0].recent_views),
+      };
+    }));
+
+    // Overall stats
+    const { rows: totalStats } = await pool.query(
+      `SELECT COUNT(*) as total_promotions,
+              SUM(total_views) as total_views,
+              SUM(total_spent) as total_spent
+       FROM promoted_listings WHERE seller_address = $1`,
+      [req.auth.address]
+    );
+
+    res.json({
+      promotions: dashboard,
+      stats: {
+        totalPromotions: parseInt(totalStats[0].total_promotions),
+        totalViews: parseInt(totalStats[0].total_views || 0),
+        totalSpent: parseFloat(totalStats[0].total_spent || 0),
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Per-listing ad stats (seller only)
+app.get("/api/ads/stats/:listingId", authenticate, async (req, res) => {
+  try {
+    const { listingId } = req.params;
+
+    const { rows: listing } = await pool.query(
+      "SELECT seller_address FROM listings WHERE id = $1", [listingId]
+    );
+    if (listing.length === 0) return res.status(404).json({ error: "Listing not found" });
+    if (listing[0].seller_address !== req.auth.address) {
+      return res.status(403).json({ error: "Not your listing" });
+    }
+
+    // Unique views over time (last 30 days, grouped by day)
+    const { rows: viewsByDay } = await pool.query(
+      `SELECT (viewed_at / 86400000) as day, COUNT(DISTINCT viewer_fingerprint) as unique_views
+       FROM listing_views
+       WHERE listing_id = $1 AND viewed_at > $2
+       GROUP BY day ORDER BY day`,
+      [listingId, Date.now() - 30 * 86400000]
+    );
+
+    // Top categories viewed with this listing
+    const { rows: topCategories } = await pool.query(
+      `SELECT category, COUNT(*) as views
+       FROM listing_views
+       WHERE listing_id = $1 AND category IS NOT NULL
+       GROUP BY category ORDER BY views DESC LIMIT 10`,
+      [listingId]
+    );
+
+    // Total unique views
+    const { rows: totalUnique } = await pool.query(
+      `SELECT COUNT(DISTINCT viewer_fingerprint) as total
+       FROM listing_views WHERE listing_id = $1`,
+      [listingId]
+    );
+
+    res.json({
+      totalUniqueViews: parseInt(totalUnique[0].total),
+      viewsByDay: viewsByDay.map(r => ({ day: r.day, views: parseInt(r.unique_views) })),
+      topCategories,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── View Tracking ───────────────────────────────────────────────────
+
+// Record a listing view (deduplicated by listing_id + fingerprint)
+app.post("/api/ads/views", async (req, res) => {
+  try {
+    const { listingId, fingerprint, category } = req.body;
+    if (!listingId || !fingerprint) return res.status(400).json({ error: "Missing listingId or fingerprint" });
+
+    const now = Date.now();
+
+    // Upsert: only insert if this fingerprint hasn't viewed this listing before
+    const { rowCount } = await pool.query(
+      `INSERT INTO listing_views (listing_id, viewer_fingerprint, category, viewed_at)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (listing_id, viewer_fingerprint) DO NOTHING`,
+      [listingId, fingerprint, category || null, now]
+    );
+
+    // If a new view was inserted, increment the promoted listing view counter
+    if (rowCount > 0) {
+      await pool.query(
+        `UPDATE promoted_listings
+         SET total_views = total_views + 1,
+             total_spent = total_spent + cost_per_view
+         WHERE listing_id = $1 AND status = 'active' AND (budget - total_spent) >= cost_per_view`,
+        [listingId]
+      );
+    }
+
+    // Track user interest in category
+    if (category) {
+      await pool.query(
+        `INSERT INTO user_interests (viewer_fingerprint, category, view_count, last_viewed_at)
+         VALUES ($1, $2, 1, $3)
+         ON CONFLICT (viewer_fingerprint, category)
+         DO UPDATE SET view_count = user_interests.view_count + 1, last_viewed_at = $3`,
+        [fingerprint, category, now]
+      );
+    }
+
+    res.json({ ok: true, newView: rowCount > 0 });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// Record a listing click (interest signal)
+app.post("/api/ads/clicks", async (req, res) => {
+  try {
+    const { listingId, fingerprint, category } = req.body;
+    if (!listingId || !fingerprint) return res.status(400).json({ error: "Missing listingId or fingerprint" });
+
+    if (category) {
+      await pool.query(
+        `INSERT INTO user_interests (viewer_fingerprint, category, click_count, last_viewed_at)
+         VALUES ($1, $2, 1, $3)
+         ON CONFLICT (viewer_fingerprint, category)
+         DO UPDATE SET click_count = user_interests.click_count + 1, last_viewed_at = $3`,
+        [fingerprint, category, Date.now()]
+      );
+    }
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── Admin: Targeting Stats ──────────────────────────────────────────
+
+// Get user interest stats (admin only)
+app.get("/api/ads/interests/stats", authenticate, requireAdmin, async (req, res) => {
+  try {
+    // Top categories by total views
+    const { rows: topCategories } = await pool.query(
+      `SELECT category, SUM(view_count) as total_views, SUM(click_count) as total_clicks,
+              COUNT(DISTINCT viewer_fingerprint) as unique_users
+       FROM user_interests
+       GROUP BY category ORDER BY total_views DESC`
+    );
+
+    // Top users by interest diversity
+    const { rows: topUsers } = await pool.query(
+      `SELECT viewer_fingerprint, viewer_address,
+              COUNT(DISTINCT category) as categories_explored,
+              SUM(view_count) as total_views,
+              SUM(click_count) as total_clicks
+       FROM user_interests
+       GROUP BY viewer_fingerprint, viewer_address
+       ORDER BY categories_explored DESC LIMIT 50`
+    );
+
+    // Total views across all listings
+    const { rows: totalViews } = await pool.query(
+      `SELECT COUNT(DISTINCT viewer_fingerprint) as unique_viewers,
+              COUNT(*) as total_views
+       FROM listing_views`
+    );
+
+    // View distribution by category (from listing_views)
+    const { rows: viewDistribution } = await pool.query(
+      `SELECT category, COUNT(*) as views
+       FROM listing_views
+       WHERE category IS NOT NULL
+       GROUP BY category ORDER BY views DESC`
+    );
+
+    res.json({
+      topCategories,
+      topUsers,
+      totalViews: totalViews[0],
+      viewDistribution,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── Ad Credits Wallet ──────────────────────────────────────────────
+
+// Get ad wallet balance
+app.get("/api/ads/wallet", authenticate, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT balance, total_earned, total_spent FROM ad_wallets WHERE address = $1",
+      [req.auth.address]
+    );
+    if (rows.length === 0) {
+      return res.json({ balance: 0, totalEarned: 0, totalSpent: 0 });
+    }
+    res.json({
+      balance: parseFloat(rows[0].balance),
+      totalEarned: parseFloat(rows[0].total_earned),
+      totalSpent: parseFloat(rows[0].total_spent),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+// ── Mock Views (Testing Tool) ────────────────────────────────────
+
+// Start mock views for a listing (generates X unique fake views)
+app.post("/api/ads/mock-views", authenticate, async (req, res) => {
+  try {
+    const { listingId, count } = req.body;
+    if (!listingId || !count) return res.status(400).json({ error: "Missing listingId or count" });
+    if (count < 1 || count > 500) return res.status(400).json({ error: "Count must be 1-500" });
+
+    // Verify ownership
+    const { rows: listing } = await pool.query(
+      "SELECT seller_address, asset_class FROM listings WHERE id = $1", [listingId]
+    );
+    if (listing.length === 0) return res.status(404).json({ error: "Listing not found" });
+    if (listing[0].seller_address !== req.auth.address) {
+      return res.status(403).json({ error: "Not your listing" });
+    }
+
+    const assetClass = listing[0].asset_class;
+    const now = Date.now();
+    let inserted = 0;
+
+    // Generate unique fingerprints and insert views
+    const values = [];
+    const params = [];
+    let idx = 1;
+    for (let i = 0; i < count; i++) {
+      const fp = `mock_${listingId}_${i}_${now}`;
+      const ts = now - Math.floor(Math.random() * 604800000); // random time in last 7 days
+      values.push(`($${idx}, $${idx + 1}, $${idx + 2}, $${idx + 3})`);
+      params.push(listingId, fp, assetClass, ts);
+      idx += 4;
+
+      // Also add user interest
+      if (assetClass) {
+        await pool.query(
+          `INSERT INTO user_interests (viewer_fingerprint, category, view_count, last_viewed_at)
+           VALUES ($1, $2, 1, $3)
+           ON CONFLICT (viewer_fingerprint, category)
+           DO UPDATE SET view_count = user_interests.view_count + 1, last_viewed_at = $3`,
+          [fp, assetClass, now]
+        ).catch(() => {});
+      }
+    }
+
+    // Batch insert views (ignore conflicts)
+    if (values.length > 0) {
+      const { rowCount } = await pool.query(
+        `INSERT INTO listing_views (listing_id, viewer_fingerprint, category, viewed_at)
+         VALUES ${values.join(", ")}
+         ON CONFLICT (listing_id, viewer_fingerprint) DO NOTHING`,
+        params
+      );
+      inserted = rowCount || 0;
+
+      // If listing is promoted, update counter
+      await pool.query(
+        `UPDATE promoted_listings
+         SET total_views = total_views + $2,
+             total_spent = total_spent + (cost_per_view * $2)
+         WHERE listing_id = $1 AND status = 'active'`,
+        [listingId, inserted]
+      );
+    }
+
+    // Log the job
+    await pool.query(
+      "INSERT INTO mock_view_jobs (listing_id, target_views, views_created, status, created_by, created_at, finished_at) VALUES ($1, $2, $3, 'done', $4, $5, $5)",
+      [listingId, count, inserted, req.auth.address, now]
+    );
+
+    res.json({ success: true, requested: count, inserted });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 // ── ErgoPay (EIP-0020) ──────────────────────────────────────────────
 
-// ── ErgoPay Auth ──────────────────────────────────────
+// ── ErgoPay Auth ──────────────────────────────
 
 // Create an ErgoPay auth challenge (no address needed — wallet provides it)
 app.post("/api/ergopay/challenge", async (req, res) => {

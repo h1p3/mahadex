@@ -22,7 +22,15 @@ export function ListingCard({ listing, onBuy, onView }: Props) {
 
   return (
     <div onClick={handleClick}
-      className={`group relative overflow-hidden rounded-2xl border border-gray-800/60 bg-gradient-to-b from-gray-900 to-gray-900/50 transition-all duration-300 hover:border-gray-700/80 hover:shadow-xl hover:shadow-emerald-500/5 ${onView ? 'cursor-pointer' : ''}`}>
+      className={`group relative overflow-hidden rounded-2xl border transition-all duration-300 hover:shadow-xl ${onView ? 'cursor-pointer' : ''} ${listing.isPromoted ? 'border-amber-500/30 bg-gradient-to-b from-amber-950/20 to-gray-900/80 hover:border-amber-500/40 hover:shadow-amber-500/5' : 'border-gray-800/60 bg-gradient-to-b from-gray-900 to-gray-900/50 hover:border-gray-700/80 hover:shadow-emerald-500/5'}`}>
+      {listing.isPromoted && (
+        <div className="absolute top-3 left-3 z-10 flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 backdrop-blur-sm">
+          <svg className="h-3 w-3 text-amber-400" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+          </svg>
+          <span className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">{t("ads.promoted")}</span>
+        </div>
+      )}
       <div className="pointer-events-none absolute inset-0 opacity-0 bg-gradient-to-b from-emerald-500/[0.03] to-transparent transition-opacity duration-300 group-hover:opacity-100" />
       {listing.imageUrl ? (
         <div className="relative overflow-hidden">
@@ -53,7 +61,13 @@ export function ListingCard({ listing, onBuy, onView }: Props) {
             {listing.price}
             <span className="text-sm font-medium text-gray-500 ml-1">{t("common.use")}</span>
           </span>
-          <span className="text-[11px] text-gray-600">{new Date(listing.createdAt).toLocaleDateString()}</span>
+          <span className="text-[11px] text-gray-600">
+            {(() => {
+              const d = new Date(Number(listing.createdAt));
+              console.log("[listing date]", listing.id, { createdAt: listing.createdAt, valid: !isNaN(d.getTime()), date: isNaN(d.getTime()) ? null : d.toLocaleDateString() });
+              return isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+            })()}
+          </span>
         </div>
         <div className="mb-4 flex items-center gap-2">
           <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-800 border border-gray-700/50">

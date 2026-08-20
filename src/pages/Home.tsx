@@ -8,6 +8,7 @@ import { useEvmWalletStore } from "../store/evmWalletStore";
 import { ListingCard } from "../components/ListingCard";
 import { PaymentSelector } from "../components/PaymentSelector";
 import { checkHealth, getListings, getSales } from "../services/api";
+import { trackView, trackClick } from "../services/ads";
 import type { Listing } from "../types";
 
 export function Home() {
@@ -69,6 +70,13 @@ export function Home() {
     return () => { cancelled = true; };
   }, [loadListings, loadSales]);
 
+  // Track views for promoted listings displayed on page
+  useEffect(() => {
+    if (listings.length === 0) return;
+    const promoted = listings.filter((l) => l.isPromoted);
+    promoted.forEach((l) => trackView(l.id, l.assetClass));
+  }, [listings]);
+
   const handleBuy = (listing: Listing) => {
     if (!connected || !address) {
       alert(t("home.pleaseConnectFirst"));
@@ -78,6 +86,7 @@ export function Home() {
   };
 
   const handleView = (listing: Listing) => {
+    trackClick(listing.id, listing.assetClass);
     navigate(`/listing/${listing.id}`);
   };
 

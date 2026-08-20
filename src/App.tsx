@@ -7,6 +7,10 @@ import { CreateListing } from "./pages/CreateListing";
 import { Sales } from "./pages/Sales";
 import { ListingPage } from "./pages/ListingPage";
 import Profile from "./pages/Profile";
+import Mediators from "./pages/Mediators";
+import Votes from "./pages/Votes";
+import SellerAdDashboard from "./pages/SellerAdDashboard";
+import AdminTargetingStats from "./pages/AdminTargetingStats";
 
 function NotFound() {
   const { t } = useTranslation();
@@ -41,6 +45,10 @@ export default function App() {
             <Route path="/sales" element={<Sales />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/listing/:id" element={<ListingPage />} />
+            <Route path="/mediators" element={<Mediators />} />
+            <Route path="/votes" element={<Votes />} />
+            <Route path="/ads" element={<SellerAdDashboard />} />
+            <Route path="/admin/targeting" element={<AdminTargetingStats />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </ErrorBoundary>

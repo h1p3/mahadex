@@ -17,7 +17,7 @@ export function Header() {
     useWalletStore();
   const evm = useEvmWalletStore();
   const listings = useAppStore((s) => s.listings);
-  const { token, authenticate, authenticateEvm, clearAuth, authenticating } = useAuthStore();
+  const { token, authenticate, authenticateEvm, clearAuth, authenticating, roles } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [connectStep, setConnectStep] = useState<ConnectStep>(null);
   const [ergopayReq, setErgopayReq] = useState<{ requestId: string; qrContent: string; ergopayUrl: string } | null>(null);
@@ -116,6 +116,24 @@ export function Header() {
               {t("common.sales")}
               <span className="absolute -bottom-1 left-0 h-px w-0 bg-emerald-400 transition-all duration-300 group-hover:w-full" />
             </Link>
+            <Link to="/mediators" className="text-sm font-medium text-gray-400 transition-colors hover:text-white relative group">
+              Mediators
+              <span className="absolute -bottom-1 left-0 h-px w-0 bg-emerald-400 transition-all duration-300 group-hover:w-full" />
+            </Link>
+            <Link to="/votes" className="text-sm font-medium text-gray-400 transition-colors hover:text-white relative group">
+              Votes
+              <span className="absolute -bottom-1 left-0 h-px w-0 bg-emerald-400 transition-all duration-300 group-hover:w-full" />
+            </Link>
+            <Link to="/ads" className="text-sm font-medium text-gray-400 transition-colors hover:text-white relative group">
+              {t("common.advertise")}
+              <span className="absolute -bottom-1 left-0 h-px w-0 bg-amber-400 transition-all duration-300 group-hover:w-full" />
+            </Link>
+            {roles.isAdmin && (
+              <Link to="/admin/targeting" className="text-sm font-medium text-cyan-400 transition-colors hover:text-cyan-300 relative group">
+                {t("common.admin")}
+                <span className="absolute -bottom-1 left-0 h-px w-0 bg-cyan-400 transition-all duration-300 group-hover:w-full" />
+              </Link>
+            )}
             <span className="text-sm text-gray-600 tabular-nums">
               <span className="text-emerald-400/80 font-medium">{listings.length}</span> {t("common.listings")}
             </span>
@@ -230,6 +248,16 @@ export function Header() {
               className="rounded-xl px-4 py-3 text-sm font-medium text-gray-300 transition-colors hover:bg-gray-800/80 hover:text-white">{t("common.createListing")}</Link>
             <Link to="/profile?tab=sales" onClick={() => setMobileOpen(false)}
               className="rounded-xl px-4 py-3 text-sm font-medium text-gray-300 transition-colors hover:bg-gray-800/80 hover:text-white">{t("common.sales")}</Link>
+            <Link to="/mediators" onClick={() => setMobileOpen(false)}
+              className="rounded-xl px-4 py-3 text-sm font-medium text-gray-300 transition-colors hover:bg-gray-800/80 hover:text-white">Mediators</Link>
+            <Link to="/votes" onClick={() => setMobileOpen(false)}
+              className="rounded-xl px-4 py-3 text-sm font-medium text-gray-300 transition-colors hover:bg-gray-800/80 hover:text-white">Votes</Link>
+            <Link to="/ads" onClick={() => setMobileOpen(false)}
+              className="rounded-xl px-4 py-3 text-sm font-medium text-gray-300 transition-colors hover:bg-gray-800/80 hover:text-white">{t("common.advertise")}</Link>
+            {roles.isAdmin && (
+              <Link to="/admin/targeting" onClick={() => setMobileOpen(false)}
+                className="rounded-xl px-4 py-3 text-sm font-medium text-cyan-400 transition-colors hover:bg-gray-800/80 hover:text-cyan-300">{t("common.admin")}</Link>
+            )}
             <div className="mt-2 flex items-center gap-2 border-t border-gray-800/50 pt-3 px-4">
               <select value={i18n.language?.split("-")[0] ?? "en"} onChange={(e) => i18n.changeLanguage(e.target.value)}
                 className="rounded-lg border border-gray-800 bg-gray-900/80 px-2.5 py-2 text-xs text-gray-400 outline-none">

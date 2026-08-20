@@ -78,7 +78,7 @@ function SaleCard({
             <p className="mt-1.5 text-sm text-gray-500 truncate">{sale.listing.title}</p>
           )}
           <p className="mt-1 text-[11px] text-gray-600">
-            {new Date(sale.createdAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+            {(() => { const d = new Date(Number(sale.createdAt)); return isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); })()}
           </p>
         </div>
 

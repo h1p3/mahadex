@@ -15,11 +15,23 @@ interface AppStore {
   loadSales: (sales: Sale[]) => void;
 }
 
+// During server-side pre-rendering zustand v5 renders the store's *initial*
+// state (getInitialState), so setState() before renderToStaticMarkup is
+// ignored. The prerender script therefore seeds the initial state through this
+// global before the module graph loads (see scripts/prerender.mjs). On the
+// client this global is never set, so behaviour is unchanged.
+const prerenderSeed =
+  typeof globalThis !== "undefined"
+    ? (globalThis as unknown as {
+        __PRERENDER_STORE_INIT__?: { listings?: Listing[]; sales?: Sale[] };
+      }).__PRERENDER_STORE_INIT__
+    : undefined;
+
 export const useAppStore = create<AppStore>()(
   persist(
     (set) => ({
-      listings: [],
-      sales: [],
+      listings: prerenderSeed?.listings ?? [],
+      sales: prerenderSeed?.sales ?? [],
 
       addListing: (listing) =>
         set((state) => ({ listings: [listing, ...state.listings] })),

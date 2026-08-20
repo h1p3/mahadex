@@ -351,3 +351,29 @@ async function migrate() {
 migrate().catch(console.error);
 "
 ```
+
+
+11. pgadmin install
+# Установка
+curl -fsS https://www.pgadmin.org/static/packages_pgadmin_org.pub | sudo gpg --dearmor -o /usr/share/keyrings/pgadmin.gpg
+sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/pgadmin.gpg] https://ftp.postgresql.org/pub/pgadmin/pgadmin4/apt/$(lsb_release -cs) pgadmin4 main" > /etc/apt/sources.list.d/pgadmin4.list'
+sudo apt update
+
+
+sudo apt install pgadmin4-web
+sudo /usr/pgadmin4/bin/setup-web.sh
+
+
+sed -i 's/Listen 80/Listen 5050/' /etc/apache2/ports.conf
+
+# В дефолтном виртуалхосте тоже
+sed -i 's/<VirtualHost \*:80>/<VirtualHost *:5050>/' /etc/apache2/sites-available/000-default.conf
+
+# Запустить
+systemctl restart apache2
+
+
+ip:5050/pgadmin4
+
+
+Servers-server-базы данных-mahadex-схемы-public-таблицы

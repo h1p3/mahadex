@@ -7,6 +7,7 @@ import { useAppStore } from "../store/appStore";
 import { PaymentSelector } from "../components/PaymentSelector";
 import { ReviewsSection } from "../components/ReviewsSection";
 import { getListing } from "../services/api";
+import { trackView } from "../services/ads";
 import type { Listing } from "../types";
 
 export function ListingPage() {
@@ -30,7 +31,10 @@ export function ListingPage() {
     (async () => {
       const data = await getListing(id!);
       if (cancelled) return;
-      if (data) setListing(data);
+      if (data) {
+        setListing(data);
+        trackView(data.id, data.assetClass);
+      }
       setLoading(false);
     })();
     return () => { cancelled = true; };
@@ -160,7 +164,7 @@ export function ListingPage() {
             </div>
 
             <div className="mb-4 text-xs text-gray-600">
-              {t("listingPage.listedOn")} {new Date(listing.createdAt).toLocaleDateString()}
+              {t("listingPage.listedOn")} {(() => { const d = new Date(Number(listing.createdAt)); return isNaN(d.getTime()) ? "" : d.toLocaleDateString(); })()}
             </div>
 
             {!isSeller && (connected || evm.connected) && (

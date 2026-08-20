@@ -32,8 +32,9 @@ i18n
     fallbackLng: "en",
     interpolation: { escapeValue: false },
     detection: {
-      order: ["navigator", "localStorage", "htmlTag"],
+      order: ["localStorage", "navigator", "htmlTag"],
       caches: ["localStorage"],
+      lookupLocalStorage: "mahadex_i18n_lng",
     },
   });
 

@@ -1,0 +1,141 @@
+Date : 2026-08-01 01:41:08
+Directory : d:\projects\mahadex
+Total : 88 files,  19358 codes, 235 comments, 1907 blanks, all 21500 lines
+
+Languages
++--------------------+------------+------------+------------+------------+------------+
+| language           | files      | code       | comment    | blank      | total      |
++--------------------+------------+------------+------------+------------+------------+
+| JSON               |         14 |      8,656 |          0 |         68 |      8,724 |
+| TypeScript JSX     |         22 |      4,014 |         26 |        359 |      4,399 |
+| Markdown           |         12 |      2,378 |          0 |        857 |      3,235 |
+| JavaScript         |         10 |      2,303 |        163 |        321 |      2,787 |
+| TypeScript         |         25 |      1,870 |         46 |        278 |      2,194 |
+| CSS                |          1 |         58 |          0 |         14 |         72 |
+| JSON with Comments |          1 |         21 |          0 |          1 |         22 |
+| Batch              |          1 |         21 |          0 |          5 |         26 |
+| YAML               |          1 |         19 |          0 |          3 |         22 |
+| HTML               |          1 |         18 |          0 |          1 |         19 |
++--------------------+------------+------------+------------+------------+------------+
+
+Directories
++----------------------------------------------------------+------------+------------+------------+------------+------------+
+| path                                                     | files      | code       | comment    | blank      | total      |
++----------------------------------------------------------+------------+------------+------------+------------+------------+
+| .                                                        |         88 |     19,358 |        235 |      1,907 |     21,500 |
+| . (Files)                                                |         16 |      6,031 |          0 |        544 |      6,575 |
+| .github                                                  |          1 |         19 |          0 |          3 |         22 |
+| .github\workflows                                        |          1 |         19 |          0 |          3 |         22 |
+| ergo-marketplace-main                                    |          3 |        579 |          0 |        326 |        905 |
+| locales                                                  |         10 |      3,254 |          0 |         64 |      3,318 |
+| scripts                                                  |          8 |        451 |         24 |         89 |        564 |
+| server                                                   |          4 |      3,123 |        139 |        234 |      3,496 |
+| server (Files)                                           |          3 |      2,998 |        135 |        212 |      3,345 |
+| server\services                                          |          1 |        125 |          4 |         22 |        151 |
+| src                                                      |         46 |      5,901 |         72 |        647 |      6,620 |
+| src (Files)                                              |          5 |        192 |         10 |         41 |        243 |
+| src\components                                           |         11 |      1,864 |         10 |        176 |      2,050 |
+| src\hooks                                                |          1 |          4 |          0 |          2 |          6 |
+| src\i18n                                                 |          1 |         38 |          0 |          4 |         42 |
+| src\pages                                                |          9 |      2,084 |         16 |        178 |      2,278 |
+| src\services                                             |          8 |      1,050 |         23 |        156 |      1,229 |
+| src\store                                                |          5 |        411 |          1 |         56 |        468 |
+| src\test                                                 |          2 |         44 |          2 |         10 |         56 |
+| src\types                                                |          2 |        174 |         10 |         18 |        202 |
+| src\utils                                                |          2 |         40 |          0 |          6 |         46 |
++----------------------------------------------------------+------------+------------+------------+------------+------------+
+
+Files
++----------------------------------------------------------+--------------------+------------+------------+------------+------------+
+| filename                                                 | language           | code       | comment    | blank      | total      |
++----------------------------------------------------------+--------------------+------------+------------+------------+------------+
+| d:\projects\mahadex\.github\workflows\ci.yml             | YAML               |         19 |          0 |          3 |         22 |
+| d:\projects\mahadex\ARCHITECTURE.en.md                   | Markdown           |        300 |          0 |         79 |        379 |
+| d:\projects\mahadex\ARCHITECTURE.md                      | Markdown           |        257 |          0 |         73 |        330 |
+| d:\projects\mahadex\BISQ_INTEGRATION.md                  | Markdown           |        114 |          0 |         39 |        153 |
+| d:\projects\mahadex\DEPLOY.md                            | Markdown           |        282 |          0 |         97 |        379 |
+| d:\projects\mahadex\Mahadex Codebase Inventory.md        | Markdown           |        184 |          0 |         41 |        225 |
+| d:\projects\mahadex\OFF_RAMP.md                          | Markdown           |        178 |          0 |         54 |        232 |
+| d:\projects\mahadex\ROADMAP.md                           | Markdown           |        113 |          0 |         34 |        147 |
+| d:\projects\mahadex\TESTNET_GUIDE.md                     | Markdown           |        142 |          0 |         49 |        191 |
+| d:\projects\mahadex\VOTING.md                            | Markdown           |        229 |          0 |         65 |        294 |
+| d:\projects\mahadex\ergo-marketplace-main\DESIGN.md      | Markdown           |        430 |          0 |        234 |        664 |
+| d:\projects\mahadex\ergo-marketplace-main\README.md      | Markdown           |          9 |          0 |          8 |         17 |
+| d:\projects\mahadex\ergo-marketplace-main\VISION.md      | Markdown           |        140 |          0 |         84 |        224 |
+| d:\projects\mahadex\index.html                           | HTML               |         18 |          0 |          1 |         19 |
+| d:\projects\mahadex\locales\ar.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\de.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\en.json                      | JSON               |        329 |          0 |          1 |        330 |
+| d:\projects\mahadex\locales\es.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\fr.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\hi.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\ja.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\pt.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\ru.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\locales\zh.json                      | JSON               |        325 |          0 |          7 |        332 |
+| d:\projects\mahadex\package-lock.json                    | JSON               |      4,067 |          0 |          1 |      4,068 |
+| d:\projects\mahadex\package.json                         | JSON               |         64 |          0 |          1 |         65 |
+| d:\projects\mahadex\scripts\compile-contract.mjs         | JavaScript         |         39 |         19 |         13 |         71 |
+| d:\projects\mahadex\scripts\compile-escrow.mjs           | JavaScript         |         38 |          0 |          9 |         47 |
+| d:\projects\mahadex\scripts\deploy-ipfs.js               | JavaScript         |         59 |          0 |         14 |         73 |
+| d:\projects\mahadex\scripts\mint-test-token.mjs          | JavaScript         |        140 |          1 |         25 |        166 |
+| d:\projects\mahadex\scripts\test-compile.mjs             | JavaScript         |         34 |          0 |          3 |         37 |
+| d:\projects\mahadex\scripts\test-compile2.mjs            | JavaScript         |         20 |          0 |          3 |         23 |
+| d:\projects\mahadex\scripts\test-sigma.mjs               | JavaScript         |         16 |          0 |          3 |         19 |
+| d:\projects\mahadex\scripts\translate.mjs                | JavaScript         |        105 |          4 |         19 |        128 |
+| d:\projects\mahadex\server\index.js                      | JavaScript         |      1,727 |        135 |        210 |      2,072 |
+| d:\projects\mahadex\server\package-lock.json             | JSON               |      1,255 |          0 |          1 |      1,256 |
+| d:\projects\mahadex\server\package.json                  | JSON               |         16 |          0 |          1 |         17 |
+| d:\projects\mahadex\server\services\payment-watcher.js   | JavaScript         |        125 |          4 |         22 |        151 |
+| d:\projects\mahadex\src\App.tsx                          | TypeScript JSX     |         56 |          0 |          3 |         59 |
+| d:\projects\mahadex\src\components\ChatBox.tsx           | TypeScript JSX     |         98 |          0 |         10 |        108 |
+| d:\projects\mahadex\src\components\ConnectModal.tsx      | TypeScript JSX     |        168 |          0 |         16 |        184 |
+| d:\projects\mahadex\src\components\ErgoPayModal.tsx      | TypeScript JSX     |        141 |          0 |         20 |        161 |
+| d:\projects\mahadex\src\components\ErrorBoundary.tsx     | TypeScript JSX     |         50 |          0 |          7 |         57 |
+| d:\projects\mahadex\src\components\FiatModal.tsx         | TypeScript JSX     |        265 |          0 |         23 |        288 |
+| d:\projects\mahadex\src\components\Header.tsx            | TypeScript JSX     |        280 |          5 |         20 |        305 |
+| d:\projects\mahadex\src\components\ListingCard.tsx       | TypeScript JSX     |         90 |          0 |          5 |         95 |
+| d:\projects\mahadex\src\components\MediatorApplyForm.tsx | TypeScript JSX     |        141 |          0 |         14 |        155 |
+| d:\projects\mahadex\src\components\PaymentSelector.tsx   | TypeScript JSX     |        334 |          5 |         31 |        370 |
+| d:\projects\mahadex\src\components\ReviewsSection.tsx    | TypeScript JSX     |        132 |          0 |         14 |        146 |
+| d:\projects\mahadex\src\components\VotingPanel.tsx       | TypeScript JSX     |        165 |          0 |         16 |        181 |
+| d:\projects\mahadex\src\config.ts                        | TypeScript         |         68 |          9 |         21 |         98 |
+| d:\projects\mahadex\src\hooks\useWallet.ts               | TypeScript         |          4 |          0 |          2 |          6 |
+| d:\projects\mahadex\src\i18n\index.ts                    | TypeScript         |         38 |          0 |          4 |         42 |
+| d:\projects\mahadex\src\index.css                        | CSS                |         58 |          0 |         14 |         72 |
+| d:\projects\mahadex\src\main.tsx                         | TypeScript JSX     |         10 |          0 |          2 |         12 |
+| d:\projects\mahadex\src\pages\AdminTargetingStats.tsx    | TypeScript JSX     |        148 |          4 |         11 |        163 |
+| d:\projects\mahadex\src\pages\CreateListing.tsx          | TypeScript JSX     |        303 |          0 |         29 |        332 |
+| d:\projects\mahadex\src\pages\Home.tsx                   | TypeScript JSX     |        261 |          1 |         18 |        280 |
+| d:\projects\mahadex\src\pages\ListingPage.tsx            | TypeScript JSX     |        186 |          0 |         23 |        209 |
+| d:\projects\mahadex\src\pages\Mediators.tsx              | TypeScript JSX     |        225 |          0 |         17 |        242 |
+| d:\projects\mahadex\src\pages\Profile.tsx                | TypeScript JSX     |        185 |          0 |         17 |        202 |
+| d:\projects\mahadex\src\pages\Sales.tsx                  | TypeScript JSX     |        246 |          0 |         15 |        261 |
+| d:\projects\mahadex\src\pages\SellerAdDashboard.tsx      | TypeScript JSX     |        436 |         11 |         37 |        484 |
+| d:\projects\mahadex\src\pages\Votes.tsx                  | TypeScript JSX     |         94 |          0 |         11 |        105 |
+| d:\projects\mahadex\src\services\ads.ts                  | TypeScript         |        169 |          0 |         19 |        188 |
+| d:\projects\mahadex\src\services\api.ts                  | TypeScript         |         77 |          5 |         15 |         97 |
+| d:\projects\mahadex\src\services\auth.ts                 | TypeScript         |         57 |          1 |          7 |         65 |
+| d:\projects\mahadex\src\services\delayedSigning.ts       | TypeScript         |        130 |          1 |         17 |        148 |
+| d:\projects\mahadex\src\services\ergo.ts                 | TypeScript         |        381 |         15 |         65 |        461 |
+| d:\projects\mahadex\src\services\ergoChain.ts            | TypeScript         |         98 |          0 |          8 |        106 |
+| d:\projects\mahadex\src\services\fiatOnRamp.ts           | TypeScript         |         71 |          0 |          8 |         79 |
+| d:\projects\mahadex\src\services\pinata.ts               | TypeScript         |         67 |          1 |         17 |         85 |
+| d:\projects\mahadex\src\store\appStore.ts                | TypeScript         |         52 |          0 |          9 |         61 |
+| d:\projects\mahadex\src\store\authStore.ts               | TypeScript         |        139 |          1 |         20 |        160 |
+| d:\projects\mahadex\src\store\evmWalletStore.ts          | TypeScript         |        104 |          0 |          9 |        113 |
+| d:\projects\mahadex\src\store\index.ts                   | TypeScript         |          3 |          0 |          1 |          4 |
+| d:\projects\mahadex\src\store\walletStore.ts             | TypeScript         |        113 |          0 |         17 |        130 |
+| d:\projects\mahadex\src\test\fee.test.ts                 | TypeScript         |         43 |          2 |          9 |         54 |
+| d:\projects\mahadex\src\test\setup.ts                    | TypeScript         |          1 |          0 |          1 |          2 |
+| d:\projects\mahadex\src\types\evm.ts                     | TypeScript         |         35 |          0 |          7 |         42 |
+| d:\projects\mahadex\src\types\index.ts                   | TypeScript         |        139 |         10 |         11 |        160 |
+| d:\projects\mahadex\src\utils\fingerprint.ts             | TypeScript         |         23 |          0 |          4 |         27 |
+| d:\projects\mahadex\src\utils\id.ts                      | TypeScript         |         17 |          0 |          2 |         19 |
+| d:\projects\mahadex\src\vite-env.d.ts                    | TypeScript         |          0 |          1 |          1 |          2 |
+| d:\projects\mahadex\start.bat                            | Batch              |         21 |          0 |          5 |         26 |
+| d:\projects\mahadex\tsconfig.json                        | JSON with Comments |         21 |          0 |          1 |         22 |
+| d:\projects\mahadex\vite.config.ts                       | TypeScript         |         23 |          0 |          2 |         25 |
+| d:\projects\mahadex\vitest.config.ts                     | TypeScript         |         18 |          0 |          2 |         20 |
+| Total                                                    |                    |     19,358 |        235 |      1,907 |     21,500 |
++----------------------------------------------------------+--------------------+------------+------------+------------+------------+

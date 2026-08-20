@@ -6,15 +6,24 @@ const API_BASE = "/api";
 
 export type AuthChain = "ergo" | "evm";
 
+export interface UserRoles {
+  isMediator: boolean;
+  isAdmin: boolean;
+}
+
 interface AuthState {
   token: string | null;
   address: string | null;
   chain: AuthChain | null;
+  roles: UserRoles;
   authenticating: boolean;
   authenticate: (address: string) => Promise<void>;
   authenticateEvm: (address: `0x${string}`, provider: any, chainId: number) => Promise<void>;
+  loadRoles: () => Promise<void>;
   clearAuth: () => Promise<void>;
 }
+
+const NO_ROLES: UserRoles = { isMediator: false, isAdmin: false };
 
 async function logout(token: string | null): Promise<void> {
   if (!token) return;
@@ -43,6 +52,7 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       address: null,
       chain: null,
+      roles: NO_ROLES,
       authenticating: false,
 
       authenticate: async (address: string) => {
@@ -68,8 +78,9 @@ export const useAuthStore = create<AuthState>()(
           if (!token) throw new Error("Verification failed");
 
           set({ token, authenticating: false });
+          await get().loadRoles();
         } catch (err) {
-          set({ token: null, address: null, chain: null, authenticating: false });
+          set({ token: null, address: null, chain: null, roles: NO_ROLES, authenticating: false });
           console.error("Auth failed:", err);
           throw err;
         }
@@ -87,17 +98,39 @@ export const useAuthStore = create<AuthState>()(
           if (!token) throw new Error("EVM verification failed");
 
           set({ token, authenticating: false });
+          await get().loadRoles();
         } catch (err) {
-          set({ token: null, address: null, chain: null, authenticating: false });
+          set({ token: null, address: null, chain: null, roles: NO_ROLES, authenticating: false });
           console.error("EVM Auth failed:", err);
           throw err;
+        }
+      },
+
+      loadRoles: async () => {
+        const { token } = get();
+        if (!token) {
+          set({ roles: NO_ROLES });
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/auth/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) {
+            set({ roles: NO_ROLES });
+            return;
+          }
+          const data = await res.json();
+          set({ roles: { isMediator: !!data.isMediator, isAdmin: !!data.isAdmin } });
+        } catch {
+          set({ roles: NO_ROLES });
         }
       },
 
       clearAuth: async () => {
         const { token } = get();
         await logout(token);
-        set({ token: null, address: null, chain: null, authenticating: false });
+        set({ token: null, address: null, chain: null, roles: NO_ROLES, authenticating: false });
       },
     }),
     {
@@ -110,13 +143,15 @@ export const useAuthStore = create<AuthState>()(
       merge: (persisted: unknown, current: AuthState) => {
         const p = persisted as Partial<AuthState> | undefined;
         if (p?.token && p?.address && !isTokenExpired(p.token)) {
-          return { ...current, token: p.token, address: p.address, chain: p.chain ?? null };
+          return { ...current, token: p.token, address: p.address, chain: p.chain ?? null, roles: NO_ROLES };
         }
         return current;
       },
       onRehydrateStorage: () => (state) => {
         if (state?.token && isTokenExpired(state.token)) {
           state.clearAuth();
+        } else if (state?.token) {
+          state.loadRoles();
         }
       },
     }

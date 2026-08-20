@@ -15,6 +15,8 @@ export interface Listing {
   plannedSalesVolume?: string;
   /** Mediator addresses the seller accepts */
   acceptedMediators: string[];
+  /** Whether this listing is currently promoted */
+  isPromoted?: boolean;
 }
 
 export interface Sale {
